@@ -1,0 +1,45 @@
+name: untitled12
+description: "A new Flutter project for DCS Transport Management System."
+
+# This prevents accidental publishing to pub.dev
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # --- External Packages ---
+  # Essential for the charts in your dashboard
+  fl_chart: 0.69.0
+
+  # Standard icons for iOS/Android
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  # Package for generating app icons (Add kiya gaya hai)
+  flutter_launcher_icons: ^0.13.1
+
+# --- Flutter Specific Configuration ---
+flutter:
+  # Ensures Material Design components work correctly
+  uses-material-design: true
+
+  # Assets section MUST be here, under the root 'flutter' tag
+  assets:
+    - src/assets/images/logo.png
+
+  # To add custom fonts like 'Inter' or 'Poppins', you would add a 'fonts' section here.
+
+# --- App Icon Configuration (Naya Add kiya gaya hai) ---
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "src/assets/images/app_icon_square.png"
