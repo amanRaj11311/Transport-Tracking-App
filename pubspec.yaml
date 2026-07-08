@@ -19,6 +19,10 @@ dependencies:
 
   # Standard icons for iOS/Android
   cupertino_icons: ^1.0.8
+  http: ^1.6.0
+  shared_preferences: ^2.5.3
+  intl: ^0.20.2
+  dio: ^5.10.0
 
 dev_dependencies:
   flutter_test:
@@ -40,6 +44,6 @@ flutter:
 
 # --- App Icon Configuration (Naya Add kiya gaya hai) ---
 flutter_launcher_icons:
-  android: "launcher_icon"
+  android: true
   ios: true
   image_path: "src/assets/images/app_icon_square.png"

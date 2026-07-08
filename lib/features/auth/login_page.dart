@@ -1,11 +1,67 @@
 import 'package:flutter/material.dart';
-import 'package:untitled12/features/drivers/driver_dashboard.dart';
+import 'package:shared_preferences/shared_preferences.dart'; // REQUIRED FOR STORING DETAILS
+import 'package:untitled12/features/dashboard/dashboard_page.dart';
 import '../../core/constants/app_colors.dart';
 import '../../layout/main_layout.dart';
-import '../driver/driver_dashboard.dart';
+import '../drivers/driver_dashboard.dart';
+
+import '../../api/api.dart';
+import '../../api/api_constants.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
+
+  // --- MODERN SESSION EXPIRED ALERT (Can be called from anywhere) ---
+  static void showSessionExpiredAlert(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierDismissible: false, // Force them to click OK
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: Theme.of(context).cardColor,
+        child: Container(
+          padding: const EdgeInsets.all(32),
+          width: 350,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(color: Colors.redAccent.withOpacity(0.1), shape: BoxShape.circle),
+                child: const Icon(Icons.timer_off_rounded, color: Colors.redAccent, size: 48),
+              ),
+              const SizedBox(height: 24),
+              const Text("Oh no! Session Expired", style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              const Text("Your security token has expired. Please log in again to continue accessing your dashboard.", textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, height: 1.5, fontSize: 14)),
+              const SizedBox(height: 32),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryOrange,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    elevation: 0,
+                  ),
+                  onPressed: () async {
+                    await ApiClient.clearSession(); // Clear memory
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.clear(); // Clear all saved user details
+
+                    if (!context.mounted) return;
+                    // Route back to Login cleanly
+                    Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (context) => const LoginPage()), (route) => false);
+                  },
+                  child: const Text("OK, Log In Again", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                ),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -17,17 +73,77 @@ class _LoginPageState extends State<LoginPage> {
   bool _obscurePassword = true;
   bool _rememberMe = false;
 
+  bool _isLoading = false;
+
+  Future<void> _handleLogin() async {
+    if (_emailController.text.trim().isEmpty || _passwordController.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Please enter both email and password"), backgroundColor: Colors.redAccent));
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final Map<String, dynamic> body = {
+        "email": _emailController.text.trim(),
+        "password": _passwordController.text,
+      };
+
+      final response = await ApiClient.postRequest(ApiConstants.loginEndpoint, body);
+      if (!mounted) return;
+
+      // --- 1. SAVE TOKEN ---
+      if (response['token'] != null) {
+        await ApiClient.saveToken(response['token']);
+      }
+
+      // --- 2. STORE ALL LOGIN DETAILS IN DEVICE MEMORY ---
+      if (response['user'] != null) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_id', response['user']['_id'] ?? '');
+        await prefs.setString('user_name', response['user']['name'] ?? 'Unknown User');
+        await prefs.setString('user_email', response['user']['email'] ?? '');
+        await prefs.setString('user_role', response['user']['role'] ?? '');
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(response['message'] ?? "Login Successful!"), backgroundColor: Colors.green));
+
+      // --- 3. ROUTE BASED ON ROLE ---
+      String role = response['user']?['role'] ?? '';
+
+      if (role == 'admin') {
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const MainLayout()));
+      } else if (role == 'driver') {
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const DriverDashboard()));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Error: Unknown user role."), backgroundColor: Colors.orange));
+      }
+
+    } catch (e) {
+      if (!mounted) return;
+      String errorMsg = e.toString().replaceFirst('Exception: ', '');
+
+      // OPTIONAL: If the login API itself throws a token error (rare, but good to catch)
+      if (errorMsg.toLowerCase().contains("token expired") || errorMsg.toLowerCase().contains("not authorized")) {
+        LoginPage.showSessionExpiredAlert(context);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMsg), backgroundColor: Colors.redAccent));
+      }
+
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
     bool isMobile = MediaQuery.of(context).size.width < 900;
 
     return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF121212) : const Color(0xFFF3F6FF),
+      backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF3F6FF),
       body: Center(
-        child:
-            isMobile ? _buildMobileLayout(isDark) : _buildDesktopLayout(isDark),
+        child: isMobile ? _buildMobileLayout(isDark) : _buildDesktopLayout(isDark),
       ),
     );
   }
@@ -49,7 +165,6 @@ class _LoginPageState extends State<LoginPage> {
       ),
       child: Row(
         children: [
-          // Left Side - Branding / Image panel
           Expanded(
             child: Container(
               decoration: const BoxDecoration(
@@ -92,8 +207,6 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
           ),
-
-          // Right Side - Login Form
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(60),
@@ -159,7 +272,6 @@ class _LoginPageState extends State<LoginPage> {
             style: TextStyle(color: Colors.grey, fontSize: 13)),
         const SizedBox(height: 32),
 
-        // Email Field
         const Text("EMAIL ADDRESS",
             style: TextStyle(
                 fontSize: 10,
@@ -170,9 +282,9 @@ class _LoginPageState extends State<LoginPage> {
           controller: _emailController,
           style: TextStyle(color: isDark ? Colors.white : Colors.black),
           decoration: InputDecoration(
-            hintText: "user@dcstransport.com",
+            hintText: "user@company.com",
             prefixIcon:
-                const Icon(Icons.email_outlined, color: Colors.grey, size: 20),
+            const Icon(Icons.email_outlined, color: Colors.grey, size: 20),
             filled: true,
             fillColor: isDark
                 ? Colors.white.withOpacity(0.05)
@@ -185,7 +297,6 @@ class _LoginPageState extends State<LoginPage> {
 
         const SizedBox(height: 20),
 
-        // Password Field
         const Text("PASSWORD",
             style: TextStyle(
                 fontSize: 10,
@@ -199,7 +310,7 @@ class _LoginPageState extends State<LoginPage> {
           decoration: InputDecoration(
             hintText: "••••••••",
             prefixIcon:
-                const Icon(Icons.lock_outline, color: Colors.grey, size: 20),
+            const Icon(Icons.lock_outline, color: Colors.grey, size: 20),
             suffixIcon: IconButton(
               icon: Icon(
                   _obscurePassword ? Icons.visibility_off : Icons.visibility,
@@ -220,7 +331,6 @@ class _LoginPageState extends State<LoginPage> {
 
         const SizedBox(height: 16),
 
-        // Remember Me & Forgot Password
         Row(
           children: [
             SizedBox(
@@ -251,62 +361,27 @@ class _LoginPageState extends State<LoginPage> {
 
         const SizedBox(height: 32),
 
-        // ADMIN Login Button
+        // --- SINGLE LOGIN BUTTON ---
         SizedBox(
           width: double.infinity,
           height: 50,
           child: ElevatedButton(
-            onPressed: () {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(
-                    builder: (context) => const MainLayout()), // Admin Layout
-              );
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text("Logged in as Admin"),
-                  backgroundColor: Colors.green,
-                  duration: Duration(seconds: 1)));
-            },
+            onPressed: _isLoading ? null : _handleLogin,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primaryOrange,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12)),
               elevation: 2,
             ),
-            child: const Text("Sign In as Admin",
+            child: _isLoading
+                ? const SizedBox(
+                height: 20,
+                width: 20,
+                child: CircularProgressIndicator(
+                    color: Colors.white, strokeWidth: 2))
+                : const Text("Sign In",
                 style: TextStyle(
                     color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold)),
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // DRIVER Login Button
-        SizedBox(
-          width: double.infinity,
-          height: 50,
-          child: OutlinedButton(
-            onPressed: () {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(
-                    builder: (context) => const DriverDashboard()), // Driver UI
-              );
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text("Logged in as Driver"),
-                  backgroundColor: Colors.green,
-                  duration: Duration(seconds: 1)));
-            },
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: AppColors.primaryOrange, width: 2),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-            ),
-            child: const Text("Sign In as Driver",
-                style: TextStyle(
-                    color: AppColors.primaryOrange,
                     fontSize: 16,
                     fontWeight: FontWeight.bold)),
           ),

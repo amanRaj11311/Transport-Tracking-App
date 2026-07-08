@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../api/api.dart';
+import '../../api/api_constants.dart';
 
 class RoutesPage extends StatefulWidget {
   const RoutesPage({super.key});
@@ -9,312 +11,812 @@ class RoutesPage extends StatefulWidget {
 }
 
 class _RoutesPageState extends State<RoutesPage> {
-  final List<Map<String, dynamic>> _routes = [
-    {"id": "01", "name": "Route A — City Center to Airport", "pickups": "5 stops", "drops": "3 stops", "vehicle": "RJ14CA1234", "driver": "Rajesh Kumar"},
-    {"id": "02", "name": "Route B — Industrial Area Loop", "pickups": "4 stops", "drops": "2 stops", "vehicle": "RJ14CB5678", "driver": "Suresh Patel"},
-    {"id": "03", "name": "Route C — University Circuit", "pickups": "6 stops", "drops": "4 stops", "vehicle": "RJ14CC9012", "driver": "Amit Sharma"},
-    {"id": "04", "name": "Route D — Hospital & Medical District", "pickups": "3 stops", "drops": "2 stops", "vehicle": "RJ14CD3456", "driver": "Vijay Singh"},
-    {"id": "05", "name": "Route E — Railway Station Express", "pickups": "2 stops", "drops": "1 stops", "vehicle": "RJ14CE7890", "driver": "Prakash Yadav"},
-  ];
+  bool _isLoading = true;
+  String _errorMessage = '';
+  List<dynamic> _routes = [];
 
-  final List<String> _availableVehicles = ["Unassigned", "RJ14CA1234", "RJ14CB5678", "RJ14CC9012", "RJ14CD3456", "RJ14CE7890"];
+  // MAP 1: Name -> ID (For sending data to API)
+  Map<String, String> _driverMap = {};
 
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _pickupController = TextEditingController();
-  final TextEditingController _dropController = TextEditingController();
+  // MAP 2: ID -> Name (For displaying data FROM API)
+  Map<String, String> _idToDriverNameMap = {};
 
-  void _showAddRouteDialog({int? index}) {
-    if (index != null) {
-      _nameController.text = _routes[index]['name'];
-      _pickupController.text = "Stop A, Stop B, Stop C";
-      _dropController.text = "Drop X, Drop Y, Drop Z";
-    } else {
-      _nameController.clear(); _pickupController.clear(); _dropController.clear();
+  // MAP 3: Driver Name -> Vehicle Number
+  Map<String, String> _driverVehicleMap = {};
+
+  // KPI Stats
+  int _totalRoutes = 0;
+  int _pendingRoutes = 0;
+  int _runningRoutes = 0;
+  int _completedRoutes = 0;
+  int _cancelledRoutes = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchRoutesData();
+  }
+
+  // --- 1. DYNAMIC API FETCH ---
+  Future<void> _fetchRoutesData() async {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = true;
+      _errorMessage = '';
+    });
+
+    await ApiClient.initSession();
+
+    try {
+      try {
+        final driverRes = await ApiClient.getRequest("${ApiConstants.baseUrl}/drivers");
+        if (driverRes != null && driverRes['drivers'] != null) {
+          _driverMap.clear();
+          _idToDriverNameMap.clear();
+          _driverVehicleMap.clear();
+
+          for (var d in driverRes['drivers']) {
+            if (d['user'] is Map && d['user']['name'] != null) {
+              String dName = d['user']['name'];
+              String dId = d['_id'];
+
+              _driverMap[dName] = dId;
+              _idToDriverNameMap[dId] = dName;
+
+              if (d['assignedVehicle'] is Map && d['assignedVehicle']['vehicleNumber'] != null) {
+                _driverVehicleMap[dName] = d['assignedVehicle']['vehicleNumber'];
+              } else {
+                _driverVehicleMap[dName] = "No Vehicle Assigned";
+              }
+            }
+          }
+        }
+      } catch (e) {
+        print("Warning: Could not fetch drivers list for mapping: $e");
+      }
+
+      final response = await ApiClient.getRequest("${ApiConstants.baseUrl}/routes");
+
+      if (mounted && response != null && response['success'] == true) {
+        setState(() {
+          _routes = response['routes'] ?? response['data'] ?? [];
+          _calculateStats();
+        });
+      }
+    } catch (e) {
+      print("❌ [ROUTES PAGE ERROR]: $e");
+      if (mounted) {
+        setState(() => _errorMessage = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
 
+  // --- 2. CALCULATE KPI STATS ---
+  void _calculateStats() {
+    _totalRoutes = _routes.length;
+
+    _pendingRoutes = _routes.where((r) {
+      String s = r['status']?.toString().toLowerCase() ?? '';
+      return s == 'pending';
+    }).length;
+
+    _runningRoutes = _routes.where((r) {
+      String s = r['status']?.toString().toLowerCase() ?? '';
+      return s == 'active' || s == 'running' || s == 'in progress';
+    }).length;
+
+    _completedRoutes = _routes.where((r) {
+      String s = r['status']?.toString().toLowerCase() ?? '';
+      return s == 'completed';
+    }).length;
+
+    _cancelledRoutes = _routes.where((r) {
+      String s = r['status']?.toString().toLowerCase() ?? '';
+      return s == 'cancelled';
+    }).length;
+  }
+
+  void _showErrorDialog(BuildContext context, String message) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
       context: context,
-      builder: (context) {
-        bool isDark = Theme.of(context).brightness == Brightness.dark;
-        return Dialog(
-          backgroundColor: Theme.of(context).cardColor,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          child: Container(
-            width: 480,
-            padding: const EdgeInsets.all(32),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                            gradient: const LinearGradient(colors: [Colors.purpleAccent, Colors.deepPurpleAccent]),
-                            borderRadius: BorderRadius.circular(12)
-                        ),
-                        child: const Icon(Icons.alt_route_rounded, color: Colors.white, size: 24)
-                    ),
-                    const SizedBox(width: 16),
-                    Text(index == null ? "Add New Route" : "Edit Route", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                    const Spacer(),
-                    IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-                  ]),
-                  const Divider(height: 40),
-
-                  _buildDialogLabel("ROUTE NAME"),
-                  _buildDialogField(_nameController, "Route A — City Center", isDark, maxLines: 1),
-
-                  const SizedBox(height: 20),
-                  Row(children: [
-                    const Icon(Icons.push_pin, size: 14, color: Colors.blueAccent),
-                    const SizedBox(width: 6),
-                    _buildDialogLabel("PICKUP POINTS", padding: EdgeInsets.zero),
-                  ]),
-                  const SizedBox(height: 8),
-                  _buildDialogField(_pickupController, "Stop A, Stop B, Stop C", isDark, maxLines: 3),
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6, left: 4),
-                    child: Text("Comma separated values", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w500)),
-                  ),
-
-                  const SizedBox(height: 20),
-                  Row(children: [
-                    const Icon(Icons.flag, size: 14, color: Colors.pinkAccent),
-                    const SizedBox(width: 6),
-                    _buildDialogLabel("DROP POINTS", padding: EdgeInsets.zero),
-                  ]),
-                  const SizedBox(height: 8),
-                  _buildDialogField(_dropController, "Drop X, Drop Y, Drop Z", isDark, maxLines: 3),
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6, left: 4),
-                    child: Text("Comma separated values", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w500)),
-                  ),
-
-                  const SizedBox(height: 32),
-                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel", style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold))),
-                    const SizedBox(width: 16),
-                    ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(context); // Dialog pehle close karo
-                        // FIX: parent state ko force update karo
-                        this.setState(() {
-                          if (index == null) {
-                            _routes.add({
-                              "id": "0${_routes.length+1}",
-                              "name": _nameController.text.isEmpty ? "New Route" : _nameController.text,
-                              "pickups": "0 stops", "drops": "0 stops",
-                              "vehicle": "Unassigned", "driver": "Unassigned"
-                            });
-                          } else {
-                            _routes[index]['name'] = _nameController.text;
-                          }
-                        });
-                      },
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryOrange, padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                      child: Text(index == null ? "+ Create Route" : "Save Changes", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    ),
-                  ])
-                ],
-              ),
-            ),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Theme.of(context).cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.error_outline, color: Colors.redAccent, size: 28),
+            SizedBox(width: 10),
+            Text("Error", style: TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text(message, style: TextStyle(fontSize: 15, color: isDark ? Colors.white70 : Colors.black87)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text("OK", style: TextStyle(color: isDark ? Colors.grey.shade300 : Colors.blueGrey, fontWeight: FontWeight.bold)),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    bool isDark = Theme.of(context).brightness == Brightness.dark;
-    bool isMobile = MediaQuery.of(context).size.width < 1100;
+    double width = MediaQuery.of(context).size.width;
+    bool isMobile = width < 900;
+    bool isTablet = width >= 900 && width < 1200;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text("Route Management", style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-        const Text("Define pickup & drop points and assign resources", style: TextStyle(color: Colors.grey)),
-        const SizedBox(height: 30),
-        Container(
-          decoration: BoxDecoration(color: isDark ? const Color(0xFF1E1E1E) : Colors.white, borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 20)]),
-          child: Column(children: [
-            _buildTopBar(isMobile),
-            isMobile ? _buildMobileList() : _buildDesktopTable()
-          ]),
-        ),
-      ]),
-    );
-  }
-
-  Widget _buildTopBar(bool isMobile) {
-    if (isMobile) {
-      return Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.route_outlined, color: AppColors.primaryOrange),
-                const SizedBox(width: 10),
-                const Text("All Routes", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                const Spacer(),
-                ElevatedButton.icon(
-                  onPressed: () => _showAddRouteDialog(),
-                  icon: const Icon(Icons.add, color: Colors.white, size: 16),
-                  label: const Text("Add", style: TextStyle(color: Colors.white)),
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryOrange, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            Container(
-              width: double.infinity,
-              height: 40,
-              decoration: BoxDecoration(color: Colors.grey.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-              child: const TextField(
-                decoration: InputDecoration(hintText: "Search routes...", prefixIcon: Icon(Icons.search, size: 18), border: InputBorder.none, contentPadding: EdgeInsets.only(top: 5)),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
-            children: [
-              const Icon(Icons.route_outlined, color: AppColors.primaryOrange),
-              const SizedBox(width: 10),
-              const Text("All Routes", style: TextStyle(fontWeight: FontWeight.bold)),
-              const Spacer(),
-              Container(width: 250, height: 40, decoration: BoxDecoration(color: Colors.grey.withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: const TextField(decoration: InputDecoration(hintText: "Search routes...", prefixIcon: Icon(Icons.search, size: 18), border: InputBorder.none, contentPadding: EdgeInsets.only(top: 5)))),
-              const SizedBox(width: 16),
-              ElevatedButton.icon(onPressed: () => _showAddRouteDialog(), icon: const Icon(Icons.add, color: Colors.white), label: const Text("Add Route", style: TextStyle(color: Colors.white)), style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryOrange, padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))))
-            ]
-        )
-    );
-  }
-
-  // --- DESKTOP TABLE VIEW ---
-  Widget _buildDesktopTable() {
-    return Table(
-      columnWidths: const {0: FixedColumnWidth(60), 1: FlexColumnWidth(2.5), 2: FlexColumnWidth(1.2), 3: FlexColumnWidth(1.2), 4: FlexColumnWidth(1.5), 5: FlexColumnWidth(1.5), 6: FixedColumnWidth(120)},
-      children: [ _tableHeader(), ...List.generate(_routes.length, (index) => _tableRow(index)) ],
-    );
-  }
-
-  TableRow _tableHeader() => TableRow(
-      decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? Colors.white.withOpacity(0.03) : const Color(0xFFF8F9FB)),
-      children: ['#', 'ROUTE NAME', 'PICKUP STOPS', 'DROP STOPS', 'VEHICLE', 'DRIVER', 'ACTIONS'].map((t) => Padding(padding: const EdgeInsets.all(20), child: Text(t, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.blueGrey)))).toList());
-
-  TableRow _tableRow(int index) {
-    final r = _routes[index];
+    // 🔥 GLOBAL THEME CHECK
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return TableRow(children: [
-      Padding(padding: const EdgeInsets.all(20), child: Text(r['id'], style: const TextStyle(color: Colors.grey, fontWeight: FontWeight.bold))),
-      Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-        Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.pinkAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.alt_route, color: Colors.pinkAccent, size: 20)),
-        const SizedBox(width: 12),
-        Expanded(child: Text(r['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13), overflow: TextOverflow.ellipsis)),
-      ])),
-      Padding(padding: const EdgeInsets.all(20), child: Row(children: [const Icon(Icons.push_pin, size: 14, color: Colors.grey), const SizedBox(width: 6), Text(r['pickups'], style: const TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.w500))])),
-      Padding(padding: const EdgeInsets.all(20), child: Row(children: [const Icon(Icons.flag, size: 14, color: Colors.grey), const SizedBox(width: 6), Text(r['drops'], style: const TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.w500))])),
-      Padding(
-        padding: const EdgeInsets.all(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(20)),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: r['vehicle'], isExpanded: true,
-              icon: const Icon(Icons.arrow_drop_down, color: Colors.green, size: 16),
-              dropdownColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-              style: const TextStyle(fontSize: 11, color: Colors.green, fontWeight: FontWeight.bold),
-              items: _availableVehicles.map((v) => DropdownMenuItem(value: v, child: Row(children: [const Icon(Icons.local_shipping, size: 12, color: Colors.green), const SizedBox(width: 4), Text(v)]))).toList(),
-              onChanged: (val) => setState(() => _routes[index]['vehicle'] = val!),
-            ),
-          ),
-        ),
-      ),
-      Padding(padding: const EdgeInsets.all(20), child: Text(r['driver'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
-
-      // FIX: Eye Icon Removed from Actions
-      Padding(padding: const EdgeInsets.all(12), child: Row(children: [
-        _actionBtn(Icons.edit_note_outlined, () => _showAddRouteDialog(index: index)), const SizedBox(width: 8),
-        _actionBtn(Icons.delete_outline, () => setState(() => _routes.removeAt(index))),
-      ])),
-    ]);
-  }
-
-  // --- MOBILE LIST VIEW ---
-  Widget _buildMobileList() {
-    bool isDark = Theme.of(context).brightness == Brightness.dark;
-    return ListView.separated(
-      shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: _routes.length,
-      separatorBuilder: (context, index) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final r = _routes[index];
-        return Padding(
-          padding: const EdgeInsets.all(20),
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: RefreshIndicator(
+        onRefresh: _fetchRoutesData,
+        color: AppColors.primaryOrange,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
-                Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.pinkAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.alt_route, color: Colors.pinkAccent, size: 20)),
-                const SizedBox(width: 12),
-                Expanded(child: Text(r['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-              ]),
-              const SizedBox(height: 15),
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Row(children: [const Icon(Icons.push_pin, size: 14, color: Colors.grey), const SizedBox(width: 6), Text("Pickups: ${r['pickups']}", style: const TextStyle(color: Colors.grey, fontSize: 12))]),
-                Row(children: [const Icon(Icons.flag, size: 14, color: Colors.grey), const SizedBox(width: 6), Text("Drops: ${r['drops']}", style: const TextStyle(color: Colors.grey, fontSize: 12))]),
-              ]),
-              const SizedBox(height: 15),
+              Text("Route Management", style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+              Text("Create, edit, and track all transportation routes.", style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey, fontSize: 14)),
+              const SizedBox(height: 25),
 
-              // FIX: Mobile View Assigned Vehicle Dropdown
-              Row(children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(12)),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: r['vehicle'],
-                        isExpanded: true,
-                        icon: const Icon(Icons.arrow_drop_down, color: Colors.green, size: 18),
-                        dropdownColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-                        style: const TextStyle(fontSize: 12, color: Colors.green, fontWeight: FontWeight.bold),
-                        items: _availableVehicles.map((v) => DropdownMenuItem(value: v, child: Row(children: [const Icon(Icons.local_shipping, size: 14, color: Colors.green), const SizedBox(width: 6), Text(v)]))).toList(),
-                        onChanged: (val) => setState(() => _routes[index]['vehicle'] = val!),
+              if (_errorMessage.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  margin: const EdgeInsets.only(bottom: 25),
+                  decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.red.shade200)),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.error_outline, color: Colors.red, size: 40),
+                      const SizedBox(height: 10),
+                      Text("API Error: $_errorMessage", style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 16)),
+                    ],
+                  ),
+                ),
+
+              if (_isLoading)
+                const Center(child: Padding(padding: EdgeInsets.all(40.0), child: CircularProgressIndicator(color: AppColors.primaryOrange)))
+              else ...[
+                // --- KPI CARDS ---
+                GridView(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: isMobile ? 2 : (isTablet ? 3 : 5),
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 16,
+                    mainAxisExtent: 100,
+                  ),
+                  children: [
+                    _buildStatCard("Total Routes", _totalRoutes.toString(), Icons.alt_route, const [Color(0xFF4A90E2), Color(0xFF3F51B5)], isMobile),
+                    _buildStatCard("Pending", _pendingRoutes.toString(), Icons.pending_actions, const [Color(0xFFFF7E5F), Color(0xFFFEB47B)], isMobile),
+                    _buildStatCard("Running", _runningRoutes.toString(), Icons.directions_bus, const [Color(0xFF2ECC71), Color(0xFF27AE60)], isMobile),
+                    _buildStatCard("Completed", _completedRoutes.toString(), Icons.check_circle_outline, const [Color(0xFF9B59B6), Color(0xFF8E44AD)], isMobile),
+                    _buildStatCard("Cancelled", _cancelledRoutes.toString(), Icons.cancel_outlined, const [Color(0xFFE74C3C), Color(0xFFC0392B)], isMobile),
+                  ],
+                ),
+                const SizedBox(height: 30),
+
+                // --- LIST HEADER & ADD BUTTON ---
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.map_outlined, color: isDark ? Colors.grey.shade400 : Colors.blueGrey, size: 22),
+                        const SizedBox(width: 10),
+                        Text("All Routes", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: isDark ? Colors.grey.shade300 : Colors.blueGrey)),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                              color: Theme.of(context).cardColor,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300)
+                          ),
+                          child: Text(_totalRoutes.toString(), style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.black54)),
+                        )
+                      ],
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: () => _showAddRouteModal(context),
+                      icon: const Icon(Icons.add, color: Colors.white, size: 18),
+                      label: const Text("Add Route", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF2ECC71),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        elevation: 0,
                       ),
+                    )
+                  ],
+                ),
+                const SizedBox(height: 20),
+
+                // --- ROUTE CARDS GRID ---
+                _routes.isEmpty
+                    ? Center(child: Padding(padding: const EdgeInsets.all(40), child: Text("No routes found.", style: TextStyle(color: isDark ? Colors.grey.shade500 : Colors.grey))))
+                    : GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: isMobile ? 1 : (isTablet ? 2 : 3),
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 16,
+                    mainAxisExtent: 220,
+                  ),
+                  itemCount: _routes.length,
+                  itemBuilder: (context, index) {
+                    return _buildRouteCard(context, _routes[index]);
+                  },
+                ),
+              ]
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // --- MODERN NATIVE ROUTE CARD ---
+  Widget _buildRouteCard(BuildContext context, Map<String, dynamic> route) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark; // 🔥 THEME CHECK
+
+    String rName = route['routeName'] ?? 'Unknown Route';
+    String rId = route['_id']?.toString().substring(0, 5) ?? 'N/A';
+    String pickup = route['pickupPoint'] ?? '--';
+    String drop = route['dropPoint'] ?? '--';
+    String status = route['status'] ?? 'Pending';
+
+    String driverName = 'Unassigned';
+    var driverData = route['assignedDriver'] ?? route['assignedDriverId'];
+
+    if (driverData is Map && driverData['user'] is Map) {
+      driverName = driverData['user']['name'] ?? 'Unassigned';
+    } else if (driverData is String && _idToDriverNameMap.containsKey(driverData)) {
+      driverName = _idToDriverNameMap[driverData]!;
+    }
+
+    Color statusColor = Colors.grey;
+    String statusLower = status.toLowerCase();
+    bool isLocked = false;
+
+    if (statusLower == 'active' || statusLower == 'in progress' || statusLower == 'running') {
+      statusColor = Colors.green;
+      isLocked = true;
+    } else if (statusLower == 'completed') {
+      statusColor = Colors.purple;
+      isLocked = true;
+    } else if (statusLower == 'pending') {
+      statusColor = Colors.orange;
+    } else if (statusLower == 'cancelled') {
+      statusColor = Colors.red;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor, // 🔥 DYNAMIC BACKGROUND
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.3 : 0.04), blurRadius: 15, offset: const Offset(0, 5))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(rName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                    Text("ID: $rId", style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade500, fontSize: 12, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: statusColor.withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: statusColor.withOpacity(0.3))),
+                child: Text(status.toUpperCase(), style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 10)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          Row(
+            children: [
+              const Icon(Icons.my_location, size: 16, color: Colors.blueAccent),
+              const SizedBox(width: 8),
+              Expanded(child: Text(pickup, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.grey.shade300 : Colors.blueGrey))),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 7),
+            child: SizedBox(height: 12, child: VerticalDivider(color: isDark ? Colors.white24 : Colors.grey, thickness: 1)),
+          ),
+          Row(
+            children: [
+              const Icon(Icons.location_on, size: 16, color: Colors.redAccent),
+              const SizedBox(width: 8),
+              Expanded(child: Text(drop, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.grey.shade300 : Colors.blueGrey))),
+            ],
+          ),
+
+          const Spacer(),
+          Divider(height: 1, color: isDark ? Colors.white10 : const Color(0xFFF0F0F0)),
+          const SizedBox(height: 12),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    CircleAvatar(radius: 12, backgroundColor: Colors.blue.withOpacity(0.2), child: const Icon(Icons.person, size: 14, color: Colors.blue)),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(driverName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: isDark ? Colors.grey.shade300 : Colors.blueGrey))),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  _actionIcon(
+                      Icons.edit,
+                      isLocked ? Colors.grey.shade500 : Colors.blue,
+                          () {
+                        if (isLocked) {
+                          _showErrorDialog(context, "Cannot edit a route that is '$status'.");
+                        } else {
+                          _showEditRouteModal(context, route);
+                        }
+                      }
+                  ),
+                  const SizedBox(width: 6),
+                  _actionIcon(Icons.delete_outline, Colors.redAccent, () => _confirmDeleteRoute(context, route, rName)),
+                ],
+              )
+            ],
+          )
+        ],
+      ),
+    );
+  }
+
+  Widget _actionIcon(IconData icon, Color color, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+        child: Icon(icon, size: 16, color: color),
+      ),
+    );
+  }
+
+  Widget _buildStatCard(String title, String value, IconData icon, List<Color> gradientColors, bool isMobile) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: gradientColors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: gradientColors[1].withOpacity(0.4), blurRadius: 12, offset: const Offset(0, 6))],
+      ),
+      padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: EdgeInsets.all(isMobile ? 8 : 10),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), shape: BoxShape.circle),
+            child: Icon(icon, color: Colors.white, size: isMobile ? 18 : 24),
+          ),
+          SizedBox(width: isMobile ? 8 : 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(value, style: TextStyle(color: Colors.white, fontSize: isMobile ? 20 : 24, fontWeight: FontWeight.bold, height: 1.1)),
+                const SizedBox(height: 2),
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: isMobile ? 10 : 12, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteRoute(BuildContext context, Map<String, dynamic> route, String name) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Theme.of(context).cardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text("Delete Route?"),
+        content: Text("Are you sure you want to delete '$name'? This action cannot be undone.", style: TextStyle(color: isDark ? Colors.white70 : Colors.black87)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel", style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              setState(() => _isLoading = true);
+              try {
+                await ApiClient.deleteRequest("${ApiConstants.baseUrl}/routes/${route['_id']}");
+                _fetchRoutesData();
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Route deleted successfully"), backgroundColor: Colors.green));
+              } catch (e) {
+                setState(() => _isLoading = false);
+                _showErrorDialog(context, e.toString().replaceFirst('Exception: ', ''));
+              }
+            },
+            child: const Text("Delete", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- ADD ROUTE MODAL ---
+  void _showAddRouteModal(BuildContext context) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final nameController = TextEditingController();
+    final pickupController = TextEditingController();
+    final dropController = TextEditingController();
+
+    String selectedDriver = "Select Driver";
+    bool isSubmitting = false;
+
+    List<String> driverOptions = ["Select Driver", ..._driverMap.keys].toSet().toList();
+
+    showDialog(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+            builder: (context, setModalState) {
+              String assignedVehicleStr = "No Vehicle Assigned";
+              if (selectedDriver != "Select Driver" && _driverVehicleMap.containsKey(selectedDriver)) {
+                assignedVehicleStr = _driverVehicleMap[selectedDriver]!;
+              }
+
+              return Dialog(
+                backgroundColor: Theme.of(context).cardColor,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                child: Container(
+                  width: 450,
+                  padding: const EdgeInsets.all(24),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text("Add Route", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                            IconButton(icon: Icon(Icons.close, color: isDark ? Colors.white70 : Colors.black54), onPressed: () => Navigator.pop(context)),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        _buildModalTextField(context, "ROUTE NAME", "e.g. City Center Route", nameController),
+                        const SizedBox(height: 15),
+                        _buildModalTextField(context, "PICKUP POINT", "e.g. Station A", pickupController),
+                        const SizedBox(height: 15),
+                        _buildModalTextField(context, "DROP POINT", "e.g. Station B", dropController),
+                        const SizedBox(height: 15),
+                        _buildModalDropdown(
+                          context, "ASSIGN DRIVER", driverOptions, selectedDriver,
+                              (val) => setModalState(() => selectedDriver = val!),
+                        ),
+                        const SizedBox(height: 15),
+
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text("ASSIGNED VEHICLE", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDark ? Colors.grey.shade400 : Colors.blueGrey)),
+                            const SizedBox(height: 8),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                              decoration: BoxDecoration(
+                                  color: isDark ? Colors.white10 : Colors.grey.shade100,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200)
+                              ),
+                              child: Text(assignedVehicleStr, style: TextStyle(color: isDark ? Colors.grey.shade300 : Colors.grey.shade600, fontWeight: FontWeight.w500)),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 30),
+
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: isDark ? Colors.white10 : Colors.grey.shade100,
+                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                              child: Text("Cancel", style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontWeight: FontWeight.bold)),
+                            ),
+                            const SizedBox(width: 12),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF2ECC71),
+                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                elevation: 0,
+                              ),
+                              onPressed: isSubmitting ? null : () async {
+                                if (nameController.text.trim().isEmpty || pickupController.text.trim().isEmpty || dropController.text.trim().isEmpty || selectedDriver == "Select Driver") {
+                                  _showErrorDialog(context, "All fields are required.");
+                                  return;
+                                }
+
+                                setModalState(() => isSubmitting = true);
+
+                                try {
+                                  Map<String, dynamic> body = {
+                                    "routeName": nameController.text.trim(),
+                                    "pickupPoint": pickupController.text.trim(),
+                                    "dropPoint": dropController.text.trim(),
+                                    "status": "Pending",
+                                    "assignedDriver": _driverMap[selectedDriver],
+                                  };
+
+                                  await ApiClient.postRequest("${ApiConstants.baseUrl}/routes", body);
+
+                                  if (!context.mounted) return;
+                                  Navigator.pop(context);
+                                  _fetchRoutesData();
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Route added successfully!"), backgroundColor: Colors.green));
+                                } catch (e) {
+                                  setModalState(() => isSubmitting = false);
+                                  _showErrorDialog(context, e.toString().replaceFirst('Exception: ', ''));
+                                }
+                              },
+                              child: isSubmitting
+                                  ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                  : const Text("Save Route", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        )
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(child: Text(r['driver'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13), textAlign: TextAlign.right)),
-              ]),
-
-              const SizedBox(height: 15),
-
-              // FIX: Eye Icon Removed from Mobile Actions
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                _actionBtn(Icons.edit_note_outlined, () => _showAddRouteDialog(index: index)), const SizedBox(width: 8),
-                _actionBtn(Icons.delete_outline, () => setState(() => _routes.removeAt(index))),
-              ]),
-            ],
-          ),
+              );
+            }
         );
       },
     );
   }
 
-  Widget _actionBtn(IconData icon, VoidCallback onTap) => Container(decoration: BoxDecoration(color: Colors.grey.withOpacity(0.1), borderRadius: BorderRadius.circular(8)), child: IconButton(icon: Icon(icon, size: 18, color: Colors.blueGrey), padding: const EdgeInsets.all(8), constraints: const BoxConstraints(), onPressed: onTap));
+  // --- EDIT ROUTE MODAL ---
+  void _showEditRouteModal(BuildContext context, Map<String, dynamic> route) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
 
-  Widget _buildDialogLabel(String t, {EdgeInsetsGeometry? padding}) => Padding(padding: padding ?? const EdgeInsets.only(bottom: 8), child: Text(t, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.blueGrey)));
+    final nameController = TextEditingController(text: route['routeName'] ?? '');
+    final pickupController = TextEditingController(text: route['pickupPoint'] ?? '');
+    final dropController = TextEditingController(text: route['dropPoint'] ?? '');
 
-  Widget _buildDialogField(TextEditingController c, String h, bool d, {int maxLines = 1}) => TextField(controller: c, maxLines: maxLines, style: TextStyle(color: d ? Colors.white : Colors.black), decoration: InputDecoration(hintText: h, filled: true, fillColor: d ? Colors.white.withOpacity(0.05) : const Color(0xFFF3F6FF), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none), contentPadding: const EdgeInsets.all(16)));
+    String selectedDriver = "Select Driver";
+    var driverData = route['assignedDriver'] ?? route['assignedDriverId'];
+    if (driverData is Map && driverData['user'] is Map && driverData['user']['name'] != null) {
+      selectedDriver = driverData['user']['name'];
+    } else if (driverData is String && _idToDriverNameMap.containsKey(driverData)) {
+      selectedDriver = _idToDriverNameMap[driverData]!;
+    }
+
+    String currentStatus = route['status'] ?? 'Pending';
+    List<String> statusOptions = [currentStatus, "Pending", "In Progress", "Completed", "Cancelled"].toSet().toList();
+
+    bool isSubmitting = false;
+
+    List<String> driverOptions = ["Select Driver", ..._driverMap.keys].toSet().toList();
+    if (!driverOptions.contains(selectedDriver)) driverOptions.add(selectedDriver);
+    driverOptions = driverOptions.toSet().toList();
+
+    showDialog(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+            builder: (context, setModalState) {
+              String assignedVehicleStr = "No Vehicle Assigned";
+              if (selectedDriver != "Select Driver" && _driverVehicleMap.containsKey(selectedDriver)) {
+                assignedVehicleStr = _driverVehicleMap[selectedDriver]!;
+              }
+
+              return Dialog(
+                backgroundColor: Theme.of(context).cardColor,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                child: Container(
+                  width: 450,
+                  padding: const EdgeInsets.all(24),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text("Edit Route", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                            IconButton(icon: Icon(Icons.close, color: isDark ? Colors.white70 : Colors.black54), onPressed: () => Navigator.pop(context)),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        _buildModalTextField(context, "ROUTE NAME", "", nameController),
+                        const SizedBox(height: 15),
+                        _buildModalTextField(context, "PICKUP POINT", "", pickupController),
+                        const SizedBox(height: 15),
+                        _buildModalTextField(context, "DROP POINT", "", dropController),
+                        const SizedBox(height: 15),
+                        _buildModalDropdown(
+                            context, "ASSIGN DRIVER", driverOptions, selectedDriver,
+                                (val) => setModalState(() => selectedDriver = val!)
+                        ),
+                        const SizedBox(height: 15),
+
+                        _buildModalDropdown(
+                            context, "STATUS", statusOptions, currentStatus,
+                                (val) => setModalState(() => currentStatus = val!)
+                        ),
+                        const SizedBox(height: 15),
+
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text("ASSIGNED VEHICLE", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDark ? Colors.grey.shade400 : Colors.blueGrey)),
+                            const SizedBox(height: 8),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                              decoration: BoxDecoration(
+                                  color: isDark ? Colors.white10 : Colors.grey.shade100,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200)
+                              ),
+                              child: Text(assignedVehicleStr, style: TextStyle(color: isDark ? Colors.grey.shade300 : Colors.grey.shade600, fontWeight: FontWeight.w500)),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 30),
+
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: isDark ? Colors.white10 : Colors.grey.shade100,
+                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                              child: Text("Cancel", style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontWeight: FontWeight.bold)),
+                            ),
+                            const SizedBox(width: 12),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF2ECC71),
+                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                elevation: 0,
+                              ),
+                              onPressed: isSubmitting ? null : () async {
+                                if (nameController.text.trim().isEmpty || pickupController.text.trim().isEmpty || dropController.text.trim().isEmpty || selectedDriver == "Select Driver") {
+                                  _showErrorDialog(context, "All fields are required.");
+                                  return;
+                                }
+
+                                setModalState(() => isSubmitting = true);
+
+                                try {
+                                  Map<String, dynamic> body = {
+                                    "routeName": nameController.text.trim(),
+                                    "pickupPoint": pickupController.text.trim(),
+                                    "dropPoint": dropController.text.trim(),
+                                    "status": currentStatus,
+                                    "assignedDriver": _driverMap[selectedDriver]
+                                  };
+
+                                  await ApiClient.putRequest("${ApiConstants.baseUrl}/routes/${route['_id']}", body);
+
+                                  if (!context.mounted) return;
+                                  Navigator.pop(context);
+                                  _fetchRoutesData();
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Route updated successfully!"), backgroundColor: Colors.green));
+                                } catch (e) {
+                                  setModalState(() => isSubmitting = false);
+                                  _showErrorDialog(context, e.toString().replaceFirst('Exception: ', ''));
+                                }
+                              },
+                              child: isSubmitting
+                                  ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                  : const Text("Update Route", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        )
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+        );
+      },
+    );
+  }
+
+  Widget _buildModalTextField(BuildContext context, String label, String hint, TextEditingController controller) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDark ? Colors.grey.shade400 : Colors.blueGrey)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: controller,
+          style: TextStyle(color: isDark ? Colors.white : Colors.black), // Typable text color
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(color: isDark ? Colors.grey.shade600 : Colors.grey),
+            filled: true,
+            fillColor: isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade50, // Dark input background
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildModalDropdown(BuildContext context, String label, List<String> items, String currentValue, ValueChanged<String?> onChanged) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDark ? Colors.grey.shade400 : Colors.blueGrey)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              dropdownColor: isDark ? Colors.grey.shade900 : Colors.white, // Dropdown list background
+              value: currentValue,
+              style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 14), // Selected item color
+              items: items.map((String value) => DropdownMenuItem<String>(value: value, child: Text(value))).toList(),
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
