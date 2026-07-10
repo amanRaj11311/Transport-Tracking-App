@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../api/api.dart';
 import '../../api/api_constants.dart';
 
@@ -29,6 +31,7 @@ class _DutyLogsPageState extends State<DutyLogsPage> {
   }
 
   // --- 1. DYNAMIC API FETCH ---
+  // --- 1. DYNAMIC API FETCH (ROLE BASED ENDPOINT) ---
   Future<void> _fetchDutyLogs() async {
     if (!mounted) return;
     setState(() {
@@ -39,7 +42,26 @@ class _DutyLogsPageState extends State<DutyLogsPage> {
     await ApiClient.initSession();
 
     try {
-      final response = await ApiClient.getRequest("${ApiConstants.baseUrl}/duty/all");
+      // 🔥 MAGIC FIX: Automatically choose the endpoint based on user role!
+      final prefs = await SharedPreferences.getInstance();
+
+      String role = (
+          prefs.getString('userRole') ??
+              prefs.getString('role') ??
+              prefs.getString('user_type') ??
+              ''
+      ).toLowerCase().trim();
+
+      print("LOGIN ROLE FROM PREFS: $role");
+
+      String endpoint;
+
+      if (role == 'admin') {
+        endpoint = "${ApiConstants.baseUrl}/duty/all";
+      } else {
+        endpoint = "${ApiConstants.baseUrl}/duty/my-logs";
+      }
+      final response = await ApiClient.getRequest(endpoint);
 
       if (mounted && response != null && response['success'] == true) {
         setState(() {
@@ -98,7 +120,7 @@ class _DutyLogsPageState extends State<DutyLogsPage> {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: Colors.transparent, // Background handled by global theme
+      backgroundColor: isDark ? const Color(0xFF0B0B0B) : const Color(0xFFF6F7FB), // Background handled by global theme
       body: RefreshIndicator(
         onRefresh: _fetchDutyLogs,
         color: AppColors.primaryOrange,

@@ -54,11 +54,23 @@ class ApiClient {
   static Future<dynamic> getRequest(String url) async {
     try {
       print("🌐 GET Request to: $url");
-      final response = await http.get(Uri.parse(url), headers: _getHeaders());
+
+      final response = await http.get(
+        Uri.parse(url),
+        headers: _getHeaders(),
+      );
+
+      print("========== HTTP RESPONSE ==========");
+      print("Status Code: ${response.statusCode}");
+      print("Body:");
+      print(response.body);
+
       return _processResponse(response);
-    } catch (e) {
-      if (e is Exception) throw e;
-      throw Exception("Network connection failed.");
+    } catch (e, stack) {
+      print("========== GET ERROR ==========");
+      print(e);
+      print(stack);
+      rethrow;
     }
   }
 
@@ -104,22 +116,25 @@ class ApiClient {
   }
 
   // --- 4. ERROR HANDLER ---
-  static dynamic _processResponse(http.Response response) {
-    var responseJson;
-    try {
-      responseJson = jsonDecode(response.body);
-    } catch (e) {
-      throw Exception("Server Error: Status ${response.statusCode}");
-    }
+static dynamic _processResponse(http.Response response) {
+print("Status: ${response.statusCode}");
+print("Raw Body: ${response.body}");
 
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return responseJson;
-    } else {
-      String errorMessage = "Something went wrong";
-      if (responseJson is Map && responseJson.containsKey('message')) {
-        errorMessage = responseJson['message'];
-      }
-      throw Exception(errorMessage);
-    }
-  }
+dynamic responseJson;
+
+try {
+responseJson = jsonDecode(response.body);
+} catch (e) {
+throw Exception(
+"Invalid JSON\nStatus: ${response.statusCode}\nBody: ${response.body}",
+);
 }
+
+if (response.statusCode >= 200 && response.statusCode < 300) {
+return responseJson;
+}
+
+throw Exception(
+"Status ${response.statusCode}\n$responseJson",
+);
+}}

@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../features/dashboard/dashboard_page.dart';
+import '../features/drivers/driver_dashboard.dart';
 import '../features/drivers/drivers_page.dart';
 import '../features/vehicles/vehicles_page.dart';
 import '../features/routes/routes_page.dart';
 import '../features/duty_logs/duty_logs_page.dart';
-
-// import '../features/live_tracking/live_tracking_page.dart';
+import '../features/live_tracking/live_tracking_page.dart';
 
 import '../core/constants/app_colors.dart';
 import '../features/auth/login_page.dart';
@@ -19,64 +22,209 @@ class MainLayout extends StatefulWidget {
   State<MainLayout> createState() => _MainLayoutState();
 }
 
+class _NavItem {
+  final String section;
+  final String title;
+  final IconData icon;
+  final Widget page;
+
+  const _NavItem({
+    required this.section,
+    required this.title,
+    required this.icon,
+    required this.page,
+  });
+}
+
 class _MainLayoutState extends State<MainLayout> {
   int _selectedIndex = 0;
   bool _isDarkMode = false;
+
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  // --- DYNAMIC USER VARIABLES ---
   String _userName = "Loading...";
-  String _userRole = "Admin";
+  String _userEmail = "";
+  String _userRole = "driver";
   String _userInitials = "U";
+
+  Timer? _timer;
+  String _currentDate = "";
+  String _currentTime = "";
+
+  String get _normalizedRole => _userRole.toLowerCase().trim();
+
+  bool get _isAdmin {
+    return _normalizedRole == "admin" ||
+        _normalizedRole == "super admin" ||
+        _normalizedRole == "superadmin";
+  }
+
+  bool get _isDriver => _normalizedRole == "driver";
 
   @override
   void initState() {
     super.initState();
     _loadUserData();
+    _updateTime();
+
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+          (_) => _updateTime(),
+    );
   }
 
-  // --- FETCH USER DATA FROM LOGIN SESSION ---
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
 
-    String name = prefs.getString('userName') ?? "Admin User";
-    String role = prefs.getString('userRole') ?? "Super Admin";
+    final name = (
+        prefs.getString('userName') ??
+            prefs.getString('user_name') ??
+            "User"
+    ).toString();
 
-    // Extract Initials dynamically
+    final email = (
+        prefs.getString('userEmail') ??
+            prefs.getString('user_email') ??
+            ""
+    ).toString();
+
+    final role = (
+        prefs.getString('userRole') ??
+            prefs.getString('user_role') ??
+            prefs.getString('role') ??
+            "driver"
+    ).toString().trim();
+
     String initials = "U";
-    if (name.isNotEmpty) {
-      List<String> nameParts = name.trim().split(" ");
-      if (nameParts.length > 1) {
-        initials = "${nameParts[0][0]}${nameParts[1][0]}".toUpperCase();
+
+    if (name.trim().isNotEmpty) {
+      final parts = name.trim().split(RegExp(r'\s+'));
+
+      if (parts.length > 1) {
+        initials = "${parts[0][0]}${parts[1][0]}".toUpperCase();
       } else {
-        initials = name.substring(0, 1).toUpperCase();
+        initials = parts[0][0].toUpperCase();
       }
     }
 
+    if (!mounted) return;
+
     setState(() {
       _userName = name;
+      _userEmail = email;
       _userRole = role;
       _userInitials = initials;
+
+      if (_selectedIndex >= _menuItems.length) {
+        _selectedIndex = 0;
+      }
     });
+  }
+
+  void _updateTime() {
+    if (!mounted) return;
+
+    final now = DateTime.now();
+
+    setState(() {
+      _currentDate = DateFormat('dd MMMM yyyy').format(now);
+      _currentTime = DateFormat('h:mm:ss a').format(now);
+    });
+  }
+
+  List<_NavItem> get _menuItems {
+    if (_isAdmin) {
+      return const [
+        _NavItem(
+          section: "OVERVIEW",
+          title: "Dashboard",
+          icon: Icons.grid_view_rounded,
+          page: DashboardPage(),
+        ),
+        _NavItem(
+          section: "MANAGEMENT",
+          title: "Drivers",
+          icon: Icons.people_alt_outlined,
+          page: DriversPage(),
+        ),
+        _NavItem(
+          section: "MANAGEMENT",
+          title: "Vehicles",
+          icon: Icons.directions_bus_filled_outlined,
+          page: VehiclesPage(),
+        ),
+        _NavItem(
+          section: "MANAGEMENT",
+          title: "Routes",
+          icon: Icons.alt_route_outlined,
+          page: RoutesPage(),
+        ),
+
+        _NavItem(
+          section: "OPERATIONS",
+          title: "Duty Logs",
+          icon: Icons.history_rounded,
+          page: DutyLogsPage(),
+        ),
+        _NavItem(
+          section: "OPERATIONS",
+          title: "Live Tracking",
+          icon:Icons.location_on_outlined,
+          page: LiveTrackingPage(),
+        ),
+      ];
+    }
+
+    return const [
+      _NavItem(
+        section: "DRIVER",
+        title: "My Duty Dashboard",
+        icon: Icons.dashboard_rounded,
+        page: DriverDashboardPage(),
+      ),
+      _NavItem(
+        section: "OPERATIONS & INFO",
+        title: "Duty Logs",
+        icon: Icons.receipt_long_rounded,
+        page: DutyLogsPage(),
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    bool isMobile = MediaQuery.of(context).size.width < 1000;
+    final isMobile = MediaQuery.of(context).size.width < 1000;
+
+    final themeData = _isDarkMode
+        ? ThemeData.dark().copyWith(
+      scaffoldBackgroundColor: const Color(0xFF121212),
+      cardColor: const Color(0xFF1E1E1E),
+    )
+        : ThemeData.light().copyWith(
+      scaffoldBackgroundColor: const Color(0xFFF4F7FE),
+      cardColor: Colors.white,
+    );
+
+    final scaffoldBg =
+    _isDarkMode ? const Color(0xFF121212) : const Color(0xFFF4F7FE);
 
     return Theme(
-      data: _isDarkMode
-          ? ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF121212),
-        cardColor: const Color(0xFF1E1E1E),
-      )
-          : ThemeData.light().copyWith(
-        scaffoldBackgroundColor: const Color(0xFFF4F7FE),
-        cardColor: Colors.white,
-      ),
+      data: themeData,
       child: Scaffold(
         key: _scaffoldKey,
-        drawer: isMobile ? Drawer(width: 280, child: _sidebarContent(context)) : null,
+        backgroundColor: scaffoldBg,
+        drawer: isMobile
+            ? Drawer(
+          width: 280,
+          child: _sidebarContent(context),
+        )
+            : null,
         body: SafeArea(
           child: Row(
             children: [
@@ -86,7 +234,9 @@ class _MainLayoutState extends State<MainLayout> {
                   decoration: BoxDecoration(
                     border: Border(
                       right: BorderSide(
-                        color: _isDarkMode ? Colors.white10 : Colors.grey.shade200,
+                        color: _isDarkMode
+                            ? Colors.white10
+                            : Colors.grey.shade200,
                         width: 1,
                       ),
                     ),
@@ -100,14 +250,7 @@ class _MainLayoutState extends State<MainLayout> {
                     Expanded(
                       child: IndexedStack(
                         index: _selectedIndex,
-                        children: const [
-                          DashboardPage(),
-                          DriversPage(),
-                          VehiclesPage(),
-                          RoutesPage(),
-                          Center(child: Text("Live Tracking Coming Soon")),
-                          DutyLogsPage(),
-                        ],
+                        children: _menuItems.map((item) => item.page).toList(),
                       ),
                     ),
                   ],
@@ -120,59 +263,48 @@ class _MainLayoutState extends State<MainLayout> {
     );
   }
 
-  // --- MODERNIZED SIDEBAR CONTENT (WITH FADE BACKGROUND) ---
   Widget _sidebarContent(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        // Soft Orange Fade Gradient
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: _isDarkMode
-              ? [AppColors.primaryOrange.withOpacity(0.1), const Color(0xFF1E1E1E)]
-              : [AppColors.primaryOrange.withOpacity(0.08), Colors.white],
+              ? [
+            AppColors.primaryOrange.withOpacity(0.1),
+            const Color(0xFF1E1E1E),
+          ]
+              : [
+            AppColors.primaryOrange.withOpacity(0.08),
+            Colors.white,
+          ],
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 40),
-          _buildProfileHeader(context), // New Side-by-Side Profile Header
-          const SizedBox(height: 30),
+          const SizedBox(height: 35),
+          _buildProfileHeader(),
+          const SizedBox(height: 25),
           Expanded(
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _menuLabel("OVERVIEW", context),
-                  _buildModernSidebarItem(Icons.grid_view_rounded, "Dashboard", 0, context),
-
-                  const SizedBox(height: 15),
-                  _menuLabel("MANAGEMENT", context),
-                  _buildModernSidebarItem(Icons.people_alt_outlined, "Drivers", 1, context),
-                  _buildModernSidebarItem(Icons.directions_bus_filled_outlined, "Vehicles", 2, context),
-                  _buildModernSidebarItem(Icons.alt_route_outlined, "Routes", 3, context),
-
-                  const SizedBox(height: 15),
-                  _menuLabel("OPERATIONS", context),
-                  _buildModernSidebarItem(Icons.location_on_outlined, "Live Tracking", 4, context),
-                  _buildModernSidebarItem(Icons.history_rounded, "Duty Logs", 5, context),
-
-                  const SizedBox(height: 20),
-                ],
+                children: _buildSidebarMenuItems(context),
               ),
             ),
           ),
-
-          Divider(color: _isDarkMode ? Colors.white10 : Colors.grey.shade200, indent: 20, endIndent: 20),
-
+          Divider(
+            color: _isDarkMode ? Colors.white10 : Colors.grey.shade200,
+            indent: 20,
+            endIndent: 20,
+          ),
           Padding(
             padding: const EdgeInsets.only(bottom: 20, top: 10),
-            child: _buildModernSidebarItem(
-              Icons.logout_rounded,
-              "Logout",
-              -1,
-              context,
+            child: _buildSidebarItem(
+              icon: Icons.logout_rounded,
+              title: "Logout",
+              index: -1,
               isLogout: true,
             ),
           ),
@@ -181,55 +313,90 @@ class _MainLayoutState extends State<MainLayout> {
     );
   }
 
-  // --- DYNAMIC USER PROFILE HEADER (SIDE-BY-SIDE) ---
-  Widget _buildProfileHeader(BuildContext context) {
+  List<Widget> _buildSidebarMenuItems(BuildContext context) {
+    final widgets = <Widget>[];
+    String? lastSection;
+
+    for (int i = 0; i < _menuItems.length; i++) {
+      final item = _menuItems[i];
+
+      if (item.section != lastSection) {
+        widgets.add(_menuLabel(item.section));
+        lastSection = item.section;
+      }
+
+      widgets.add(
+        _buildSidebarItem(
+          icon: item.icon,
+          title: item.title,
+          index: i,
+        ),
+      );
+    }
+
+    widgets.add(const SizedBox(height: 20));
+    return widgets;
+  }
+
+  Widget _buildProfileHeader() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Avatar
           Container(
             decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(color: AppColors.primaryOrange.withOpacity(0.3), blurRadius: 8, offset: const Offset(0, 3))
-                ]
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primaryOrange.withOpacity(0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
             child: CircleAvatar(
               radius: 26,
               backgroundColor: AppColors.primaryOrange,
-              child: Text(_userInitials, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+              child: Text(
+                _userInitials,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 14),
-
-          // Name and Role Column
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                    _userName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis, // Prevents long names from breaking UI
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        color: _isDarkMode ? Colors.white : Colors.black87
-                    )
+                  _userName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: _isDarkMode ? Colors.white : Colors.black87,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                      color: AppColors.primaryOrange.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(6)
+                    color: AppColors.primaryOrange.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                      _userRole,
-                      style: const TextStyle(color: AppColors.primaryOrange, fontSize: 10, fontWeight: FontWeight.bold)
+                    _userRole.toUpperCase(),
+                    style: const TextStyle(
+                      color: AppColors.primaryOrange,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -240,14 +407,20 @@ class _MainLayoutState extends State<MainLayout> {
     );
   }
 
-  Widget _buildModernSidebarItem(IconData icon, String title, int index, BuildContext context, {bool isLogout = false}) {
-    bool isActive = _selectedIndex == index;
-    Color iconAndTextColor = _isDarkMode ? Colors.grey.shade400 : Colors.grey.shade600;
+  Widget _buildSidebarItem({
+    required IconData icon,
+    required String title,
+    required int index,
+    bool isLogout = false,
+  }) {
+    final isActive = _selectedIndex == index;
+
+    Color itemColor = _isDarkMode ? Colors.grey.shade400 : Colors.grey.shade600;
 
     if (isActive) {
-      iconAndTextColor = AppColors.primaryOrange;
+      itemColor = AppColors.primaryOrange;
     } else if (isLogout) {
-      iconAndTextColor = Colors.redAccent;
+      itemColor = Colors.redAccent;
     }
 
     return Padding(
@@ -264,19 +437,27 @@ class _MainLayoutState extends State<MainLayout> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            color: isActive ? AppColors.primaryOrange.withOpacity(0.12) : Colors.transparent,
+            color: isActive
+                ? AppColors.primaryOrange.withOpacity(0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 22, color: iconAndTextColor),
+              Icon(icon, size: 22, color: itemColor),
               const SizedBox(width: 16),
-              Text(
-                title,
-                style: TextStyle(
-                  color: isActive ? AppColors.primaryOrange : (_isDarkMode ? Colors.grey.shade300 : Colors.grey.shade800),
-                  fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
-                  fontSize: 14,
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: isActive
+                        ? AppColors.primaryOrange
+                        : (_isDarkMode
+                        ? Colors.grey.shade300
+                        : Colors.grey.shade800),
+                    fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
+                    fontSize: 14,
+                  ),
                 ),
               ),
             ],
@@ -286,7 +467,273 @@ class _MainLayoutState extends State<MainLayout> {
     );
   }
 
-  // --- LOGOUT ALERT DIALOG ---
+  Widget _buildHeader(bool isMobile, BuildContext context) {
+    return Container(
+      height: 70,
+      decoration: BoxDecoration(
+        color: _isDarkMode ? const Color(0xFF1E1E1E) : Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(_isDarkMode ? 0.18 : 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          if (isMobile)
+            IconButton(
+              icon: Icon(
+                Icons.menu,
+                color: _isDarkMode ? Colors.white : Colors.black87,
+              ),
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+          if (!isMobile)
+            Text(
+              _getHeaderTitle(),
+              style: TextStyle(
+                color: _isDarkMode ? Colors.grey.shade400 : Colors.grey,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          if (!isMobile && _isDriver) ...[
+            const SizedBox(width: 18),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: _isDarkMode ? Colors.white10 : Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                _currentDate,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: _isDarkMode ? Colors.white70 : Colors.black87,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+          const Spacer(),
+
+          if (_isDriver)
+    Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    decoration: BoxDecoration(
+    color: AppColors.primaryOrange,
+    borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+    _currentTime,
+    style: const TextStyle(
+    color: Colors.white,
+    fontSize: 12,
+    fontWeight: FontWeight.bold,
+    ),
+    ),
+    ),
+
+    const SizedBox(width: 14),
+
+    _buildAvatarMenu(),
+      ]),
+    );
+  }
+
+  String _getHeaderTitle() {
+    if (_selectedIndex < 0 || _selectedIndex >= _menuItems.length) {
+      return "Home";
+    }
+
+    final title = _menuItems[_selectedIndex].title;
+
+    if (_isDriver) {
+      return "Driver > $title";
+    }
+
+    return "Home > $title";
+  }
+
+  Widget _menuLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 30, bottom: 8, top: 10),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: _isDarkMode ? Colors.grey.shade500 : Colors.grey.shade400,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 1.2,
+        ),
+      ),
+    );
+  }
+
+  void _onItemTapped(int index) {
+    setState(() => _selectedIndex = index);
+
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      Navigator.pop(context);
+    }
+  }
+  Widget _buildAvatarMenu() {
+    return PopupMenuButton<String>(
+      offset: const Offset(0, 48),
+      constraints: const BoxConstraints(
+        minWidth: 210,
+        maxWidth: 220,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+      ),
+      color: _isDarkMode ? const Color(0xFF1E1E1E) : Colors.white,
+      elevation: 8,
+      onSelected: (value) {
+        if (value == "theme") {
+          setState(() => _isDarkMode = !_isDarkMode);
+        } else if (value == "logout") {
+          _showLogoutConfirmation(context);
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          enabled: false,
+          padding: EdgeInsets.zero,
+          child: Container(
+            width: 260,
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: AppColors.primaryOrange,
+                  child: Text(
+                    _userInitials,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _userName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _isDarkMode ? Colors.white : Colors.black87,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _userEmail.isEmpty ? _userRole : _userEmail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _isDarkMode
+                              ? Colors.grey.shade400
+                              : Colors.grey.shade600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        PopupMenuItem<String>(
+          enabled: false,
+          height: 1,
+          padding: EdgeInsets.zero,
+          child: Divider(
+            height: 1,
+            color: _isDarkMode ? Colors.white10 : Colors.grey.shade200,
+          ),
+        ),
+
+        PopupMenuItem<String>(
+          value: "theme",
+          child: Row(
+            children: [
+              Icon(
+                _isDarkMode
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_outlined,
+                color: _isDarkMode ? Colors.amber : Colors.blueGrey,
+                size: 22,
+              ),
+              const SizedBox(width: 12),
+              Text(
+                _isDarkMode ? "Light Mode" : "Dark Mode",
+                style: TextStyle(
+                  color: _isDarkMode ? Colors.white : Colors.black87,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        PopupMenuItem<String>(
+          value: "logout",
+          child: const Row(
+            children: [
+              Icon(
+                Icons.logout_rounded,
+                color: Colors.redAccent,
+                size: 22,
+              ),
+              SizedBox(width: 12),
+              Text(
+                "Logout",
+                style: TextStyle(
+                  color: Colors.redAccent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: AppColors.primaryOrange,
+            radius: 19,
+            child: Text(
+              _userInitials,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color: _isDarkMode ? Colors.grey.shade300 : Colors.grey.shade600,
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showLogoutConfirmation(BuildContext context) {
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.pop(context);
@@ -295,122 +742,66 @@ class _MainLayoutState extends State<MainLayout> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: _isDarkMode ? const Color(0xFF1E1E1E) : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Row(
           children: [
             Icon(Icons.logout_rounded, color: Colors.redAccent),
             SizedBox(width: 10),
-            Text("Logout", style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(
+              "Logout",
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
           ],
         ),
-        content: const Text("Are you sure you want to log out of your session?", style: TextStyle(fontSize: 15)),
+        content: Text(
+          "Are you sure you want to log out?",
+          style: TextStyle(
+            fontSize: 15,
+            color: _isDarkMode ? Colors.white70 : Colors.black87,
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel", style: TextStyle(color: Colors.blueGrey, fontWeight: FontWeight.bold)),
+            child: Text(
+              "Cancel",
+              style: TextStyle(
+                color: _isDarkMode ? Colors.grey.shade300 : Colors.blueGrey,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.redAccent,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
               elevation: 0,
             ),
             onPressed: () async {
               Navigator.pop(ctx);
+
               await ApiClient.clearSession();
+
               if (!mounted) return;
-              Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (context) => const LoginPage()), (Route<dynamic> route) => false);
+
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginPage()),
+                    (Route<dynamic> route) => false,
+              );
             },
-            child: const Text("Logout", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _onItemTapped(int index) {
-    setState(() => _selectedIndex = index);
-    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
-      Navigator.pop(context);
-    }
-  }
-
-  // --- DYNAMIC HEADER ---
-  // --- DYNAMIC HEADER (DARK MODE FIXED) ---
-  Widget _buildHeader(bool isMobile, BuildContext context) {
-    return Container(
-      height: 70,
-      decoration: BoxDecoration(
-        // 🔥 FIX: Directly applying dark/light color based on state
-        color: _isDarkMode ? const Color(0xFF1E1E1E) : Colors.white,
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4))],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          if (isMobile)
-            IconButton(icon: Icon(Icons.menu, color: _isDarkMode ? Colors.white : Colors.black), onPressed: () => _scaffoldKey.currentState?.openDrawer()),
-          if (!isMobile)
-            Text(_getHeaderTitle(), style: TextStyle(color: _isDarkMode ? Colors.grey.shade400 : Colors.grey, fontSize: 13, fontWeight: FontWeight.bold)),
-          const Spacer(),
-          IconButton(
-            tooltip: "Switch Mode",
-            icon: Icon(_isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_outlined, color: _isDarkMode ? Colors.amber : Colors.grey),
-            onPressed: () => setState(() => _isDarkMode = !_isDarkMode),
-          ),
-          const SizedBox(width: 15),
-          Icon(Icons.notifications_none_rounded, color: _isDarkMode ? Colors.grey.shade400 : Colors.grey),
-          const SizedBox(width: 15),
-          Row(
-            children: [
-              CircleAvatar(
-                  backgroundColor: AppColors.primaryOrange,
-                  radius: 18,
-                  child: Text(_userInitials, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))
+            child: const Text(
+              "Logout",
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
               ),
-              if (!isMobile) ...[
-                const SizedBox(width: 12),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_userName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _isDarkMode ? Colors.white : Colors.black87)),
-                    Text(_userRole, style: TextStyle(color: _isDarkMode ? Colors.grey.shade400 : Colors.grey, fontSize: 11)),
-                  ],
-                ),
-                const SizedBox(width: 8),
-                Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: _isDarkMode ? Colors.grey.shade400 : Colors.grey),
-              ]
-            ],
+            ),
           ),
         ],
-      ),
-    );
-  }
-
-  String _getHeaderTitle() {
-    switch (_selectedIndex) {
-      case 0: return "Home > Dashboard";
-      case 1: return "Home > Drivers";
-      case 2: return "Home > Vehicles";
-      case 3: return "Home > Routes";
-      case 4: return "Home > Live Tracking";
-      case 5: return "Home > Duty Logs";
-      default: return "Home";
-    }
-  }
-
-  Widget _menuLabel(String text, BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 30, bottom: 8, top: 10),
-      child: Text(
-          text,
-          style: TextStyle(
-              color: _isDarkMode ? Colors.grey.shade500 : Colors.grey.shade400,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.2
-          )
       ),
     );
   }

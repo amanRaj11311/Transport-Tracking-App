@@ -23,6 +23,11 @@ dependencies:
   shared_preferences: ^2.5.3
   intl: ^0.20.2
   dio: ^5.10.0
+  flutter_map: ^6.1.0       # Map display ke liye
+  latlong2: ^0.9.0          # Coordinates handle karne ke liye
+  geocoding: ^2.1.0         # Lat/Long ko address me convert karne ke liye
+  geolocator: ^13.0.0         # GPS Location ke liye
+  socket_io_client: ^3.0.1    # Real-time backend ko location bhejne ke liye
 
 dev_dependencies:
   flutter_test:

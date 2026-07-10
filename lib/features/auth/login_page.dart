@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart'; // REQUIRED FOR STORING DETAILS
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:untitled12/features/dashboard/dashboard_page.dart';
+
 import '../../core/constants/app_colors.dart';
 import '../../layout/main_layout.dart';
 import '../drivers/driver_dashboard.dart';
@@ -11,11 +12,11 @@ import '../../api/api_constants.dart';
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
-  // --- MODERN SESSION EXPIRED ALERT (Can be called from anywhere) ---
+  // --- MODERN SESSION EXPIRED ALERT ---
   static void showSessionExpiredAlert(BuildContext context) {
     showDialog(
       context: context,
-      barrierDismissible: false, // Force them to click OK
+      barrierDismissible: false,
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         backgroundColor: Theme.of(context).cardColor,
@@ -45,12 +46,11 @@ class LoginPage extends StatefulWidget {
                     elevation: 0,
                   ),
                   onPressed: () async {
-                    await ApiClient.clearSession(); // Clear memory
+                    await ApiClient.clearSession();
                     final prefs = await SharedPreferences.getInstance();
-                    await prefs.clear(); // Clear all saved user details
+                    await prefs.clear();
 
                     if (!context.mounted) return;
-                    // Route back to Login cleanly
                     Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (context) => const LoginPage()), (route) => false);
                   },
                   child: const Text("OK, Log In Again", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
@@ -92,44 +92,65 @@ class _LoginPageState extends State<LoginPage> {
       final response = await ApiClient.postRequest(ApiConstants.loginEndpoint, body);
       if (!mounted) return;
 
-      // --- 1. SAVE TOKEN ---
+      // 1. SAVE TOKEN
       if (response['token'] != null) {
         await ApiClient.saveToken(response['token']);
       }
 
-      // --- 2. STORE ALL LOGIN DETAILS IN DEVICE MEMORY ---
-      if (response['user'] != null) {
+      // 2. STORE USER & DRIVER DETAILS
+      final userData = response['user'];
+      final driverData = response['driver'];
+
+      if (userData != null) {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('user_id', response['user']['_id'] ?? '');
-        await prefs.setString('user_name', response['user']['name'] ?? 'Unknown User');
-        await prefs.setString('user_email', response['user']['email'] ?? '');
-        await prefs.setString('user_role', response['user']['role'] ?? '');
+
+        final role = (userData['role'] ?? '').toString().toLowerCase().trim();
+        final name = (userData['name'] ?? 'Unknown User').toString();
+        final email = (userData['email'] ?? '').toString();
+        final id = (userData['_id'] ?? '').toString();
+
+        await prefs.setString('userId', id);
+        await prefs.setString('userName', name);
+        await prefs.setString('userEmail', email);
+        await prefs.setString('userRole', role);
+
+        await prefs.setString('user_id', id);
+        await prefs.setString('user_name', name);
+        await prefs.setString('user_email', email);
+        await prefs.setString('user_role', role);
+
+        // SAVE EXACT DRIVER ID
+        if (driverData != null && driverData['_id'] != null) {
+          final driverId = driverData['_id'].toString();
+          await prefs.setString('driverId', driverId);
+          await prefs.setString('driver_id', driverId);
+          print("✅ LOGIN SAVED DRIVER ID: $driverId");
+        }
+
+        print("✅ LOGIN SAVED ROLE: $role");
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(response['message'] ?? "Login Successful!"), backgroundColor: Colors.green));
+      // 3. ROUTE BASED ON ROLE
+      String role = (userData?['role'] ?? '').toString().toLowerCase().trim();
 
-      // --- 3. ROUTE BASED ON ROLE ---
-      String role = response['user']?['role'] ?? '';
-
-      if (role == 'admin') {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const MainLayout()));
-      } else if (role == 'driver') {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const DriverDashboard()));
+      if (role == 'admin' || role == 'driver' || role == 'super admin' || role == 'superadmin') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const MainLayout()),
+        );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Error: Unknown user role."), backgroundColor: Colors.orange));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Role '$role' not recognized. Contact Admin."),
+            backgroundColor: Colors.orange,
+          ),
+        );
       }
 
     } catch (e) {
       if (!mounted) return;
       String errorMsg = e.toString().replaceFirst('Exception: ', '');
-
-      // OPTIONAL: If the login API itself throws a token error (rare, but good to catch)
-      if (errorMsg.toLowerCase().contains("token expired") || errorMsg.toLowerCase().contains("not authorized")) {
-        LoginPage.showSessionExpiredAlert(context);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMsg), backgroundColor: Colors.redAccent));
-      }
-
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMsg), backgroundColor: Colors.redAccent));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -142,116 +163,84 @@ class _LoginPageState extends State<LoginPage> {
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF3F6FF),
-      body: Center(
-        child: isMobile ? _buildMobileLayout(isDark) : _buildDesktopLayout(isDark),
+      body: SafeArea(
+        child: Center(
+          child: isMobile ? _buildMobileLayout(isDark) : _buildDesktopLayout(isDark),
+        ),
       ),
     );
   }
 
-  // --- DESKTOP LAYOUT (Split Screen) ---
+  // --- DESKTOP LAYOUT (Responsive Container) ---
   Widget _buildDesktopLayout(bool isDark) {
-    return Container(
-      width: 1000,
-      height: 600,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(0.1),
-              blurRadius: 30,
-              offset: const Offset(0, 10))
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Container(
-              decoration: const BoxDecoration(
-                borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(24),
-                    bottomLeft: Radius.circular(24)),
-                gradient: LinearGradient(
-                  colors: [AppColors.primaryOrange, Colors.deepOrangeAccent],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(40),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(16)),
-                      child: const Icon(Icons.local_shipping,
-                          color: Colors.white, size: 48),
-                    ),
-                    const SizedBox(height: 30),
-                    const Text("DCS Transport",
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 32,
-                            fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 16),
-                    const Text(
-                        "Streamline your fleet operations, track vehicles in real-time, and manage drivers efficiently from one powerful dashboard.",
-                        style: TextStyle(
-                            color: Colors.white70, fontSize: 16, height: 1.5)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(60),
-              child: _buildLoginForm(isDark),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- MOBILE LAYOUT (Stacked) ---
-  Widget _buildMobileLayout(bool isDark) {
     return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(24),
+      child: Center(
         child: Container(
-          padding: const EdgeInsets.all(32),
+          // 🔥 FIX: Replaced fixed width/height with responsive BoxConstraints
+          constraints: const BoxConstraints(maxWidth: 1000, minHeight: 500, maxHeight: 650),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
             borderRadius: BorderRadius.circular(24),
             boxShadow: [
-              BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20)
+              BoxShadow(
+                  color: Colors.black.withOpacity(0.1),
+                  blurRadius: 30,
+                  offset: const Offset(0, 10))
             ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                    color: AppColors.primaryOrange.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16)),
-                child: const Icon(Icons.local_shipping,
-                    color: AppColors.primaryOrange, size: 40),
+              Expanded(
+                flex: 5,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(24),
+                        bottomLeft: Radius.circular(24)),
+                    gradient: LinearGradient(
+                      colors: [AppColors.primaryOrange, Colors.deepOrangeAccent],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(40),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(16)),
+                          child: const Icon(Icons.local_shipping,
+                              color: Colors.white, size: 48),
+                        ),
+                        const SizedBox(height: 30),
+                        const Text("DCS Transport",
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 32,
+                                fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 16),
+                        const Text(
+                            "Streamline your fleet operations, track vehicles in real-time, and manage drivers efficiently from one powerful dashboard.",
+                            style: TextStyle(
+                                color: Colors.white70, fontSize: 16, height: 1.5)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 20),
-              const Text("DCS Transport",
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              const Text("Welcome back! Please login to your account.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey)),
-              const SizedBox(height: 40),
-              _buildLoginForm(isDark),
+              Expanded(
+                flex: 6,
+                child: SingleChildScrollView( // 🔥 FIX: Allows scroll if screen is too short vertically
+                  padding: const EdgeInsets.all(40), // Adjusted from 60 to fit 900px screens better
+                  child: _buildLoginForm(isDark),
+                ),
+              ),
             ],
           ),
         ),
@@ -259,7 +248,51 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  // --- THE LOGIN FORM ---
+  // --- MOBILE / TABLET LAYOUT (Responsive Max Width) ---
+  Widget _buildMobileLayout(bool isDark) {
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center( // 🔥 FIX: Keeps the form centered on iPads/Tablets
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 450), // 🔥 FIX: Prevents stretching on tablets
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20)
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                      color: AppColors.primaryOrange.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(16)),
+                  child: const Icon(Icons.local_shipping,
+                      color: AppColors.primaryOrange, size: 40),
+                ),
+                const SizedBox(height: 20),
+                const Text("DCS Transport",
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                const Text("Welcome back! Please login to your account.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey)),
+                const SizedBox(height: 40),
+                _buildLoginForm(isDark),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // --- THE LOGIN FORM (Unchanged Logic) ---
   Widget _buildLoginForm(bool isDark) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,

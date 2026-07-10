@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
+import 'dart:convert';
 import '../../core/constants/app_colors.dart';
 import '../../api/api.dart';
 import '../../api/api_constants.dart';
@@ -15,26 +17,56 @@ class _RoutesPageState extends State<RoutesPage> {
   String _errorMessage = '';
   List<dynamic> _routes = [];
 
-  // MAP 1: Name -> ID (For sending data to API)
   Map<String, String> _driverMap = {};
-
-  // MAP 2: ID -> Name (For displaying data FROM API)
   Map<String, String> _idToDriverNameMap = {};
-
-  // MAP 3: Driver Name -> Vehicle Number
   Map<String, String> _driverVehicleMap = {};
 
-  // KPI Stats
   int _totalRoutes = 0;
   int _pendingRoutes = 0;
   int _runningRoutes = 0;
   int _completedRoutes = 0;
   int _cancelledRoutes = 0;
 
+  // 🔥 GOOGLE MAPS API KEY (Replace this with your real key)
+  final String _geoapifyApiKey = "cc21bd7797d64bdd9a76733ed084d5c7";
+
   @override
   void initState() {
     super.initState();
     _fetchRoutesData();
+  }
+
+  // --- GOOGLE PLACES AUTOCOMPLETE LOGIC ---
+  Future<List<String>> _getPlaceSuggestions(String query) async {
+    if (query.trim().isEmpty) return [];
+
+    final String url = "https://api.geoapify.com/v1/geocode/autocomplete?text=${Uri.encodeComponent(query)}&apiKey=$_geoapifyApiKey&filter=countrycode:in&bias=proximity:75.7873,26.9124&limit=10";
+
+    try {
+      final request = await HttpClient().getUrl(Uri.parse(url));
+      final response = await request.close();
+      if (response.statusCode == 200) {
+        final responseBody = await response.transform(utf8.decoder).join();
+        final result = json.decode(responseBody);
+
+        if (result['features'] != null) {
+          // Extract formatted address aur Set() use kiya hai taaki duplicate results na aayein
+          return (result['features'] as List).map((feature) {
+            final props = feature['properties'];
+
+
+
+            return "${props['address_line1']}, ${props['address_line2']}";
+          })
+              .where((address) => address.isNotEmpty)
+              .toSet() // Remove exact duplicate suggestions
+              .toList();
+        }
+      }
+    } catch (e) {
+      print("Geoapify Autocomplete Error: $e");
+    }
+    return [];
   }
 
   // --- 1. DYNAMIC API FETCH ---
@@ -96,26 +128,13 @@ class _RoutesPageState extends State<RoutesPage> {
   // --- 2. CALCULATE KPI STATS ---
   void _calculateStats() {
     _totalRoutes = _routes.length;
-
-    _pendingRoutes = _routes.where((r) {
-      String s = r['status']?.toString().toLowerCase() ?? '';
-      return s == 'pending';
-    }).length;
-
+    _pendingRoutes = _routes.where((r) => r['status']?.toString().toLowerCase() == 'pending').length;
     _runningRoutes = _routes.where((r) {
       String s = r['status']?.toString().toLowerCase() ?? '';
       return s == 'active' || s == 'running' || s == 'in progress';
     }).length;
-
-    _completedRoutes = _routes.where((r) {
-      String s = r['status']?.toString().toLowerCase() ?? '';
-      return s == 'completed';
-    }).length;
-
-    _cancelledRoutes = _routes.where((r) {
-      String s = r['status']?.toString().toLowerCase() ?? '';
-      return s == 'cancelled';
-    }).length;
+    _completedRoutes = _routes.where((r) => r['status']?.toString().toLowerCase() == 'completed').length;
+    _cancelledRoutes = _routes.where((r) => r['status']?.toString().toLowerCase() == 'cancelled').length;
   }
 
   void _showErrorDialog(BuildContext context, String message) {
@@ -148,8 +167,6 @@ class _RoutesPageState extends State<RoutesPage> {
     double width = MediaQuery.of(context).size.width;
     bool isMobile = width < 900;
     bool isTablet = width >= 900 && width < 1200;
-
-    // 🔥 GLOBAL THEME CHECK
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -268,7 +285,7 @@ class _RoutesPageState extends State<RoutesPage> {
 
   // --- MODERN NATIVE ROUTE CARD ---
   Widget _buildRouteCard(BuildContext context, Map<String, dynamic> route) {
-    bool isDark = Theme.of(context).brightness == Brightness.dark; // 🔥 THEME CHECK
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     String rName = route['routeName'] ?? 'Unknown Route';
     String rId = route['_id']?.toString().substring(0, 5) ?? 'N/A';
@@ -304,7 +321,7 @@ class _RoutesPageState extends State<RoutesPage> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor, // 🔥 DYNAMIC BACKGROUND
+        color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(20),
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.3 : 0.04), blurRadius: 15, offset: const Offset(0, 5))],
       ),
@@ -513,10 +530,15 @@ class _RoutesPageState extends State<RoutesPage> {
                         const SizedBox(height: 20),
                         _buildModalTextField(context, "ROUTE NAME", "e.g. City Center Route", nameController),
                         const SizedBox(height: 15),
-                        _buildModalTextField(context, "PICKUP POINT", "e.g. Station A", pickupController),
+
+                        // 🔥 REPLACED WITH GOOGLE AUTOCOMPLETE
+                        _buildModalAutocompleteField(context, "PICKUP POINT", "Search pickup location...", pickupController),
                         const SizedBox(height: 15),
-                        _buildModalTextField(context, "DROP POINT", "e.g. Station B", dropController),
+
+                        // 🔥 REPLACED WITH GOOGLE AUTOCOMPLETE
+                        _buildModalAutocompleteField(context, "DROP POINT", "Search drop location...", dropController),
                         const SizedBox(height: 15),
+
                         _buildModalDropdown(
                           context, "ASSIGN DRIVER", driverOptions, selectedDriver,
                               (val) => setModalState(() => selectedDriver = val!),
@@ -664,10 +686,15 @@ class _RoutesPageState extends State<RoutesPage> {
                         const SizedBox(height: 20),
                         _buildModalTextField(context, "ROUTE NAME", "", nameController),
                         const SizedBox(height: 15),
-                        _buildModalTextField(context, "PICKUP POINT", "", pickupController),
+
+                        // 🔥 REPLACED WITH GOOGLE AUTOCOMPLETE
+                        _buildModalAutocompleteField(context, "PICKUP POINT", "", pickupController),
                         const SizedBox(height: 15),
-                        _buildModalTextField(context, "DROP POINT", "", dropController),
+
+                        // 🔥 REPLACED WITH GOOGLE AUTOCOMPLETE
+                        _buildModalAutocompleteField(context, "DROP POINT", "", dropController),
                         const SizedBox(height: 15),
+
                         _buildModalDropdown(
                             context, "ASSIGN DRIVER", driverOptions, selectedDriver,
                                 (val) => setModalState(() => selectedDriver = val!)
@@ -765,6 +792,93 @@ class _RoutesPageState extends State<RoutesPage> {
     );
   }
 
+  // --- 🔥 NEW: GOOGLE MAPS AUTOCOMPLETE FIELD ---
+  Widget _buildModalAutocompleteField(BuildContext context, String label, String hint, TextEditingController externalController) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDark ? Colors.grey.shade400 : Colors.blueGrey)),
+        const SizedBox(height: 8),
+        Autocomplete<String>(
+          initialValue: TextEditingValue(text: externalController.text),
+          optionsBuilder: (TextEditingValue textEditingValue) async {
+            externalController.text = textEditingValue.text; // Sync manual typing
+            if (textEditingValue.text.length < 3) {
+              return const Iterable<String>.empty();
+            }
+            return await _getPlaceSuggestions(textEditingValue.text);
+          },
+          onSelected: (String selection) {
+            externalController.text = selection;
+          },
+          fieldViewBuilder: (context, controller, focusNode, onEditingComplete) {
+            // Keep internal Autocomplete controller synced with our external controller
+            if (controller.text.isEmpty && externalController.text.isNotEmpty) {
+              controller.text = externalController.text;
+            }
+            controller.addListener(() {
+              externalController.text = controller.text;
+            });
+
+            return TextField(
+              controller: controller,
+              focusNode: focusNode,
+              onEditingComplete: onEditingComplete,
+              style: TextStyle(color: isDark ? Colors.white : Colors.black),
+              decoration: InputDecoration(
+                hintText: hint,
+                hintStyle: TextStyle(color: isDark ? Colors.grey.shade600 : Colors.grey),
+                prefixIcon: Icon(Icons.location_city, color: isDark ? Colors.grey.shade500 : Colors.grey, size: 20),
+                filled: true,
+                fillColor: isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade50,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+              ),
+            );
+          },
+          optionsViewBuilder: (context, onSelected, options) {
+            return Align(
+              alignment: Alignment.topLeft,
+              child: Material(
+                elevation: 8.0,
+                borderRadius: BorderRadius.circular(12),
+                color: isDark ? const Color(0xFF2A2A2A) : Colors.white,
+                child: SizedBox(
+                  width: 402, // Fits nicely under the modal input field
+                  child: ListView.separated(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: options.length,
+                    separatorBuilder: (context, index) => Divider(height: 1, color: isDark ? Colors.white10 : Colors.grey.shade200),
+                    itemBuilder: (BuildContext context, int index) {
+                      final String option = options.elementAt(index);
+                      return InkWell(
+                        onTap: () => onSelected(option),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.place, size: 18, color: Colors.blueAccent),
+                              const SizedBox(width: 12),
+                              Expanded(child: Text(option, style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 13))),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   Widget _buildModalTextField(BuildContext context, String label, String hint, TextEditingController controller) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -775,12 +889,12 @@ class _RoutesPageState extends State<RoutesPage> {
         const SizedBox(height: 8),
         TextField(
           controller: controller,
-          style: TextStyle(color: isDark ? Colors.white : Colors.black), // Typable text color
+          style: TextStyle(color: isDark ? Colors.white : Colors.black),
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: TextStyle(color: isDark ? Colors.grey.shade600 : Colors.grey),
             filled: true,
-            fillColor: isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade50, // Dark input background
+            fillColor: isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade50,
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300)),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300)),
@@ -808,9 +922,9 @@ class _RoutesPageState extends State<RoutesPage> {
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               isExpanded: true,
-              dropdownColor: isDark ? Colors.grey.shade900 : Colors.white, // Dropdown list background
+              dropdownColor: isDark ? Colors.grey.shade900 : Colors.white,
               value: currentValue,
-              style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 14), // Selected item color
+              style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 14),
               items: items.map((String value) => DropdownMenuItem<String>(value: value, child: Text(value))).toList(),
               onChanged: onChanged,
             ),
