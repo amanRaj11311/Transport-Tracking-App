@@ -14,6 +14,8 @@ class ApiConstants {
   static const String statsEndpoint = "$baseUrl/dashboard/stats";
   static const String dutyLogsEndpoint = "$baseUrl/duty/all";
   static const String getVehiclesEndpoint = "$baseUrl/vehicles";
+
+
   // Driver Endpoints
   static const String driversEndpoint = "$baseUrl/drivers";
   static const String updateLocationEndpoint = "$baseUrl/driver/location";

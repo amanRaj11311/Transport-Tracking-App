@@ -51,4 +51,4 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "src/assets/images/app_icon_square.png"
+  image_path: "src/assets/images/app_icon.png"

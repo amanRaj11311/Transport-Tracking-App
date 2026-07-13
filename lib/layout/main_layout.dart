@@ -82,24 +82,22 @@ class _MainLayoutState extends State<MainLayout> {
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
 
-    final name = (
-        prefs.getString('userName') ??
-            prefs.getString('user_name') ??
-            "User"
-    ).toString();
+    final name = (prefs.getString('userName') ??
+        prefs.getString('user_name') ??
+        "User")
+        .toString();
 
-    final email = (
-        prefs.getString('userEmail') ??
-            prefs.getString('user_email') ??
-            ""
-    ).toString();
+    final email = (prefs.getString('userEmail') ??
+        prefs.getString('user_email') ??
+        "")
+        .toString();
 
-    final role = (
-        prefs.getString('userRole') ??
-            prefs.getString('user_role') ??
-            prefs.getString('role') ??
-            "driver"
-    ).toString().trim();
+    final role = (prefs.getString('userRole') ??
+        prefs.getString('user_role') ??
+        prefs.getString('role') ??
+        "driver")
+        .toString()
+        .trim();
 
     String initials = "U";
 
@@ -140,50 +138,55 @@ class _MainLayoutState extends State<MainLayout> {
 
   List<_NavItem> get _menuItems {
     if (_isAdmin) {
-      return const [
+      return [
         _NavItem(
-          section: "OVERVIEW",
+          section: "MAIN",
           title: "Dashboard",
-          icon: Icons.grid_view_rounded,
-          page: DashboardPage(),
+          icon: Icons.dashboard_rounded,
+          page: DashboardPage(
+            onNavigate: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+          ),
         ),
-        _NavItem(
+        const _NavItem(
           section: "MANAGEMENT",
           title: "Drivers",
           icon: Icons.people_alt_outlined,
           page: DriversPage(),
         ),
-        _NavItem(
+        const _NavItem(
           section: "MANAGEMENT",
           title: "Vehicles",
           icon: Icons.directions_bus_filled_outlined,
           page: VehiclesPage(),
         ),
-        _NavItem(
+        const _NavItem(
           section: "MANAGEMENT",
           title: "Routes",
           icon: Icons.alt_route_outlined,
           page: RoutesPage(),
         ),
-
-        _NavItem(
+        const _NavItem(
+          section: "OPERATIONS",
+          title: "Live Tracking",
+          icon: Icons.location_on_outlined,
+          page: LiveTrackingPage(),
+        ),
+        const _NavItem(
           section: "OPERATIONS",
           title: "Duty Logs",
           icon: Icons.history_rounded,
           page: DutyLogsPage(),
-        ),
-        _NavItem(
-          section: "OPERATIONS",
-          title: "Live Tracking",
-          icon:Icons.location_on_outlined,
-          page: LiveTrackingPage(),
         ),
       ];
     }
 
     return const [
       _NavItem(
-        section: "DRIVER",
+        section: "MAIN",
         title: "My Duty Dashboard",
         icon: Icons.dashboard_rounded,
         page: DriverDashboardPage(),
@@ -221,7 +224,9 @@ class _MainLayoutState extends State<MainLayout> {
         backgroundColor: scaffoldBg,
         drawer: isMobile
             ? Drawer(
-          width: 280,
+          backgroundColor: Colors.transparent, // 🔥 For floating effect
+          elevation: 0,
+          width: 300,
           child: _sidebarContent(context),
         )
             : null,
@@ -229,18 +234,8 @@ class _MainLayoutState extends State<MainLayout> {
           child: Row(
             children: [
               if (!isMobile)
-                Container(
-                  width: 260,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      right: BorderSide(
-                        color: _isDarkMode
-                            ? Colors.white10
-                            : Colors.grey.shade200,
-                        width: 1,
-                      ),
-                    ),
-                  ),
+                SizedBox(
+                  width: 300,
                   child: _sidebarContent(context),
                 ),
               Expanded(
@@ -263,52 +258,140 @@ class _MainLayoutState extends State<MainLayout> {
     );
   }
 
+  // 🔥 NEW MODERN FLOATING DRAWER STYLE
   Widget _sidebarContent(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: _isDarkMode
-              ? [
-            AppColors.primaryOrange.withOpacity(0.1),
-            const Color(0xFF1E1E1E),
-          ]
-              : [
-            AppColors.primaryOrange.withOpacity(0.08),
-            Colors.white,
-          ],
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 35),
-          _buildProfileHeader(),
-          const SizedBox(height: 25),
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: _buildSidebarMenuItems(context),
+    final isDark = _isDarkMode;
+    final bgColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+    final borderColor = isDark ? Colors.white12 : Colors.grey.shade200;
+
+    // TicketDesk Style Navy Blue Header
+    final headerBgColor = isDark ? const Color(0xFF121212) : const Color(0xFF1E293B);
+
+    bool isAndroid = Theme.of(context).platform == TargetPlatform.android;
+
+    return SafeArea(
+      bottom: false,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: Container(
+          margin: EdgeInsets.only(
+            top: isAndroid ? 10 : 20,
+            bottom: 20,
+            right: 10,
+            left: 10,
+          ),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.1),
+                blurRadius: 15,
+                offset: const Offset(0, 10),
+              )
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // --- HEADER SECTION ---
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
+                decoration: BoxDecoration(
+                  color: headerBgColor,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 50,
+                      height: 50,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.primaryOrange, // Kept Orange to match your app
+                      ),
+                      child: Center(
+                        child: Text(
+                          _userInitials,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _userName,
+                            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              _userRole.toUpperCase(),
+                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )
+                        ],
+                      ),
+                    )
+                  ],
+                ),
               ),
-            ),
+
+              // --- MENU BODY ---
+              Flexible(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: _buildSidebarMenuItems(context),
+                  ),
+                ),
+              ),
+
+              // --- FOOTER SECTION (LOGOUT) ---
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: borderColor)),
+                ),
+                child: InkWell(
+                  onTap: () => _showLogoutConfirmation(context),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF450A0A) : const Color(0xFFFEE2E2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.logout_rounded, color: Color(0xFFEF4444), size: 20),
+                        SizedBox(width: 8),
+                        Text("Log Out", style: TextStyle(color: Color(0xFFEF4444), fontWeight: FontWeight.w800, fontSize: 14)),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            ],
           ),
-          Divider(
-            color: _isDarkMode ? Colors.white10 : Colors.grey.shade200,
-            indent: 20,
-            endIndent: 20,
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 20, top: 10),
-            child: _buildSidebarItem(
-              icon: Icons.logout_rounded,
-              title: "Logout",
-              index: -1,
-              isLogout: true,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -321,7 +404,7 @@ class _MainLayoutState extends State<MainLayout> {
       final item = _menuItems[i];
 
       if (item.section != lastSection) {
-        widgets.add(_menuLabel(item.section));
+        widgets.add(_buildSectionLabel(item.section, _isDarkMode));
         lastSection = item.section;
       }
 
@@ -330,134 +413,68 @@ class _MainLayoutState extends State<MainLayout> {
           icon: item.icon,
           title: item.title,
           index: i,
+          isDark: _isDarkMode,
         ),
       );
     }
 
-    widgets.add(const SizedBox(height: 20));
     return widgets;
   }
 
-  Widget _buildProfileHeader() {
+  // 🔥 STYLED SECTION LABEL
+  Widget _buildSectionLabel(String title, bool isDark) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.primaryOrange.withOpacity(0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: CircleAvatar(
-              radius: 26,
-              backgroundColor: AppColors.primaryOrange,
-              child: Text(
-                _userInitials,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _userName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: _isDarkMode ? Colors.white : Colors.black87,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  padding:
-                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryOrange.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    _userRole.toUpperCase(),
-                    style: const TextStyle(
-                      color: AppColors.primaryOrange,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(left: 20, right: 20, bottom: 8, top: 16),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+          color: isDark ? Colors.white54 : Colors.grey,
+        ),
       ),
     );
   }
 
+  // 🔥 STYLED MENU ITEM
   Widget _buildSidebarItem({
     required IconData icon,
     required String title,
     required int index,
-    bool isLogout = false,
+    required bool isDark,
   }) {
     final isActive = _selectedIndex == index;
-
-    Color itemColor = _isDarkMode ? Colors.grey.shade400 : Colors.grey.shade600;
-
-    if (isActive) {
-      itemColor = AppColors.primaryOrange;
-    } else if (isLogout) {
-      itemColor = Colors.redAccent;
-    }
+    final activeTextColor = AppColors.primaryOrange;
+    final inactiveTextColor = isDark ? Colors.white : Colors.black87;
+    final activeBg = isDark ? AppColors.primaryOrange.withOpacity(0.15) : AppColors.primaryOrange.withOpacity(0.1);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: InkWell(
         onTap: () {
-          if (isLogout) {
-            _showLogoutConfirmation(context);
-          } else {
-            _onItemTapped(index);
-          }
+          _onItemTapped(index);
         },
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            color: isActive
-                ? AppColors.primaryOrange.withOpacity(0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            color: isActive ? activeBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 22, color: itemColor),
+              Icon(
+                icon,
+                size: 22,
+                color: isActive ? activeTextColor : (isDark ? Colors.white54 : Colors.grey.shade500),
+              ),
               const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: isActive
-                        ? AppColors.primaryOrange
-                        : (_isDarkMode
-                        ? Colors.grey.shade300
-                        : Colors.grey.shade800),
-                    fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
-                    fontSize: 14,
-                  ),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
+                  color: isActive ? activeTextColor : inactiveTextColor,
                 ),
               ),
             ],
@@ -467,6 +484,7 @@ class _MainLayoutState extends State<MainLayout> {
     );
   }
 
+  // --- HEADER (Top App Bar) ---
   Widget _buildHeader(bool isMobile, BuildContext context) {
     return Container(
       height: 70,
@@ -519,28 +537,26 @@ class _MainLayoutState extends State<MainLayout> {
             ),
           ],
           const Spacer(),
-
           if (_isDriver)
-    Container(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-    decoration: BoxDecoration(
-    color: AppColors.primaryOrange,
-    borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-    _currentTime,
-    style: const TextStyle(
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: FontWeight.bold,
-    ),
-    ),
-    ),
-
-    const SizedBox(width: 14),
-
-    _buildAvatarMenu(),
-      ]),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.primaryOrange,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                _currentTime,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          const SizedBox(width: 14),
+          _buildAvatarMenu(),
+        ],
+      ),
     );
   }
 
@@ -558,21 +574,6 @@ class _MainLayoutState extends State<MainLayout> {
     return "Home > $title";
   }
 
-  Widget _menuLabel(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 30, bottom: 8, top: 10),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: _isDarkMode ? Colors.grey.shade500 : Colors.grey.shade400,
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.2,
-        ),
-      ),
-    );
-  }
-
   void _onItemTapped(int index) {
     setState(() => _selectedIndex = index);
 
@@ -580,6 +581,8 @@ class _MainLayoutState extends State<MainLayout> {
       Navigator.pop(context);
     }
   }
+
+  // --- AVATAR MENU IN TOP BAR ---
   Widget _buildAvatarMenu() {
     return PopupMenuButton<String>(
       offset: const Offset(0, 48),
@@ -641,9 +644,7 @@ class _MainLayoutState extends State<MainLayout> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: _isDarkMode
-                              ? Colors.grey.shade400
-                              : Colors.grey.shade600,
+                          color: _isDarkMode ? Colors.grey.shade400 : Colors.grey.shade600,
                           fontSize: 12,
                         ),
                       ),
@@ -654,7 +655,6 @@ class _MainLayoutState extends State<MainLayout> {
             ),
           ),
         ),
-
         PopupMenuItem<String>(
           enabled: false,
           height: 1,
@@ -664,15 +664,12 @@ class _MainLayoutState extends State<MainLayout> {
             color: _isDarkMode ? Colors.white10 : Colors.grey.shade200,
           ),
         ),
-
         PopupMenuItem<String>(
           value: "theme",
           child: Row(
             children: [
               Icon(
-                _isDarkMode
-                    ? Icons.light_mode_rounded
-                    : Icons.dark_mode_outlined,
+                _isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_outlined,
                 color: _isDarkMode ? Colors.amber : Colors.blueGrey,
                 size: 22,
               ),
@@ -687,7 +684,6 @@ class _MainLayoutState extends State<MainLayout> {
             ],
           ),
         ),
-
         PopupMenuItem<String>(
           value: "logout",
           child: const Row(
@@ -782,11 +778,8 @@ class _MainLayoutState extends State<MainLayout> {
             ),
             onPressed: () async {
               Navigator.pop(ctx);
-
               await ApiClient.clearSession();
-
               if (!mounted) return;
-
               Navigator.pushAndRemoveUntil(
                 context,
                 MaterialPageRoute(builder: (_) => const LoginPage()),

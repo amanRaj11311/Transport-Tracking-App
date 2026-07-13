@@ -757,7 +757,8 @@ class _DriversPageState extends State<DriversPage> {
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade50,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300),
+            border: Border.all(color: isDark ? Colors.white12 : Colors.
+            grey.shade300),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(

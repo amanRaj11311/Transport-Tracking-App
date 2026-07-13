@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
+import '../../api/api.dart';
 import '../../core/constants/app_colors.dart';
+import '../../layout/main_layout.dart';
 import 'login_page.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -26,12 +28,27 @@ class _SplashScreenState extends State<SplashScreen>
         Tween<double>(begin: 0.0, end: 1.0).animate(_animationController);
     _animationController.forward();
 
-    Timer(const Duration(milliseconds: 1500), () {
+    _navigateToNext();
+  }
+
+  Future<void> _navigateToNext() async {
+    // Wait for the animation and some extra time
+    await Future.delayed(const Duration(milliseconds: 2000));
+
+    if (!mounted) return;
+
+    // 🔥 CHECK SESSION: If token exists, go straight to Dashboard
+    if (ApiClient.isLoggedIn) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const MainLayout()),
+      );
+    } else {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (context) => const LoginPage()),
       );
-    });
+    }
   }
 
   @override

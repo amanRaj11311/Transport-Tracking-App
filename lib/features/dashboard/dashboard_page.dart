@@ -1,13 +1,22 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:intl/intl.dart'; // Add this to pubspec.yaml if not present: flutter pub add intl
+import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:untitled12/features/drivers/drivers_page.dart';
+import 'package:untitled12/features/duty_logs/duty_logs_page.dart';
+import 'package:untitled12/features/vehicles/vehicles_page.dart';
 import '../../core/constants/app_colors.dart';
 import '../../api/api.dart';
-import '../../api//api_constants.dart';
+import '../../api/api_constants.dart';
 
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({super.key});
+  final Function(int)? onNavigate;
+
+  const DashboardPage({
+    super.key,
+    this.onNavigate,
+  });
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -41,60 +50,67 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   // --- FETCH DYNAMIC API DATA ---
-  // --- FETCH DYNAMIC API DATA (FIXED & ISOLATED) ---
-  // --- FETCH DYNAMIC API DATA (FIXED & ISOLATED) ---
   Future<void> _fetchDashboardData() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
 
     print("🚀 [DASHBOARD] Starting parallel data fetch...");
 
-    // 🔥 CRITICAL FAIL-SAFE: Force the app to read the token from the device's hard drive.
-    // This perfectly bypasses the Dart memory/import bug!
+    // Force session init to ensure token is present
     await ApiClient.initSession();
 
-    // 1. FETCH KPI STATS INDEPENDENTLY
+    // 1. FETCH KPI STATS
     try {
       print("📡 Fetching stats from: ${ApiConstants.statsEndpoint}");
       final statsResponse = await ApiClient.getRequest(ApiConstants.statsEndpoint);
-      print("📊 [STATS RESPONSE DATA]: $statsResponse");
-
       if (mounted && statsResponse != null) {
         setState(() {
-          // Flexible parsing: handles both nested response['stats'] or direct root response
           if (statsResponse is Map<String, dynamic>) {
-            if (statsResponse.containsKey('stats') && statsResponse['stats'] != null) {
-              _stats = statsResponse['stats'];
-            } else {
-              _stats = statsResponse;
-            }
+            _stats = statsResponse['stats'] ?? statsResponse['data'] ?? statsResponse;
           }
         });
       }
     } catch (e) {
-      print("❌ [STATS ERROR]: Failed to fetch KPI statistics. Error: $e");
+      print("❌ [STATS ERROR]: $e");
     }
 
-    // 2. FETCH RECENT DUTY LOGS INDEPENDENTLY
+    // 2. FETCH RECENT DUTY LOGS (ROLE BASED)
     try {
-      print("📡 Fetching duty logs from: ${ApiConstants.dutyLogsEndpoint}");
-      final logsResponse = await ApiClient.getRequest("${ApiConstants.dutyLogsEndpoint}?limit=5");
-      print("📋 [LOGS RESPONSE DATA]: $logsResponse");
+      final prefs = await SharedPreferences.getInstance();
+      String role = (
+          prefs.getString('userRole') ??
+              prefs.getString('role') ??
+              prefs.getString('user_type') ??
+              ''
+      ).toLowerCase().trim();
+
+      String endpoint;
+      if (role == 'admin') {
+        endpoint = ApiConstants.dutyLogsEndpoint;
+      } else {
+        endpoint = "${ApiConstants.baseUrl}/duty/my-logs";
+      }
+
+      print("📡 Fetching duty logs for $role from: $endpoint");
+      // Request with limit=5 just in case backend supports it
+      final logsResponse = await ApiClient.getRequest("$endpoint?limit=5");
 
       if (mounted && logsResponse != null) {
         setState(() {
+          List<dynamic> allFetchedLogs = [];
           if (logsResponse is Map<String, dynamic>) {
-            _recentLogs = logsResponse['dutyLogs'] ?? logsResponse['data'] ?? [];
+            allFetchedLogs = logsResponse['logs'] ?? logsResponse['data'] ?? logsResponse['dutyLogs'] ?? [];
           } else if (logsResponse is List) {
-            _recentLogs = logsResponse;
+            allFetchedLogs = logsResponse;
           }
+          // 🔥 CRITICAL: Strictly ensure only the latest 5 are shown on the dashboard
+          _recentLogs = allFetchedLogs.take(5).toList();
         });
       }
     } catch (e) {
-      print("❌ [LOGS ERROR]: Failed to fetch duty logs. Error: $e");
+      print("❌ [LOGS ERROR]: $e");
     }
 
-    // Finalize loading state
     if (mounted) {
       setState(() => _isLoading = false);
     }
@@ -118,12 +134,14 @@ class _DashboardPageState extends State<DashboardPage> {
     return "$hour:$min:$sec $amPm";
   }
 
-  // Helper to format API ISO dates for the table
+  // Helper to format API dates (Matched with DutyLogsPage)
   String _formatApiDate(String? isoDateString) {
-    if (isoDateString == null || isoDateString.isEmpty) return "--";
+    if (isoDateString == null || isoDateString.isEmpty || isoDateString == 'null') {
+      return "On Duty";
+    }
     try {
       DateTime dt = DateTime.parse(isoDateString).toLocal();
-      return DateFormat('M/d/yyyy, h:mm a').format(dt); // Requires 'intl' package
+      return DateFormat('M/d/yyyy, h:mm a').format(dt);
     } catch (e) {
       return "--";
     }
@@ -138,7 +156,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: RefreshIndicator(
-        onRefresh: _fetchDashboardData, // Pull to refresh!
+        onRefresh: _fetchDashboardData,
         color: AppColors.primaryOrange,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -168,7 +186,6 @@ class _DashboardPageState extends State<DashboardPage> {
               const Text("Monitor your fleet operations in real-time", style: TextStyle(color: Colors.grey, fontSize: 14)),
               const SizedBox(height: 25),
 
-              // --- SHOW LOADER WHILE FETCHING API ---
               if (_isLoading)
                 const Center(child: Padding(padding: EdgeInsets.all(40.0), child: CircularProgressIndicator(color: AppColors.primaryOrange)))
               else
@@ -283,81 +300,265 @@ class _DashboardPageState extends State<DashboardPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text("Quick Actions", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.blueGrey)),
+        const Text("Quick Actions",
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+                color: Colors.blueGrey)),
         const SizedBox(height: 15),
         Row(
           children: [
-            Expanded(child: _actionButton("Add Driver", Icons.person_add, Colors.orange)),
+            Expanded(
+              child: _actionButton(
+                "Add Driver",
+                Icons.person_add,
+                Colors.orange,
+                () {
+                  widget.onNavigate?.call(1);
+                },
+              ),
+            ),
             const SizedBox(width: 15),
-            Expanded(child: _actionButton("Add Vehicle", Icons.directions_car, Colors.blue)),
+            Expanded(
+              child: _actionButton(
+                "Add Vehicle",
+                Icons.directions_car,
+                Colors.blue,
+                () {
+                  widget.onNavigate?.call(2);
+                },
+              ),
+            ),
           ],
-        )
+        ),
       ],
     );
   }
 
-  Widget _actionButton(String title, IconData icon, Color color) {
+  Widget _actionButton(
+    String title,
+    IconData icon,
+    Color color,
+    VoidCallback onTap,
+  ) {
     return InkWell(
-      onTap: () {},
+      onTap: onTap,
       child: Container(
         height: 100,
-        decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 15, offset: const Offset(0, 5))]),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 15,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: color.withOpacity(0.1), shape: BoxShape.circle), child: Icon(icon, color: color, size: 24)),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: color),
+            ),
             const SizedBox(height: 10),
-            Text(title, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13)),
+            Text(
+              title,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  // --- DYNAMIC RECENT DUTY ACTIVITY WIDGET ---
+  // --- DYNAMIC RECENT DUTY ACTIVITY (UI Matched with DutyLogsPage) ---
   Widget _buildRecentDutyActivity() {
+    double width = MediaQuery.of(context).size.width;
+    bool isMobile = width < 900;
+    bool isTablet = width >= 900 && width < 1200;
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.history_toggle_off, color: isDark ? Colors.grey.shade400 : Colors.blueGrey, size: 22),
+            const SizedBox(width: 10),
+            Text("Recent Duty", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: isDark ? Colors.grey.shade300 : Colors.blueGrey)),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                  color: Theme.of(context).cardColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300)
+              ),
+              child: Text(_recentLogs.length.toString(), style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.black54)),
+            ),
+            const Spacer(),
+            TextButton(
+                onPressed: () {
+                  Navigator.push(context, MaterialPageRoute(builder: (context) => const DutyLogsPage()));
+                },
+                child: const Text("View All", style: TextStyle(color: Colors.deepPurple, fontWeight: FontWeight.bold))),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _recentLogs.isEmpty
+            ? Center(child: Padding(padding: const EdgeInsets.all(40), child: Text("No recent duty logs found", style: TextStyle(color: isDark ? Colors.grey.shade500 : Colors.grey))))
+            : GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: isMobile ? 1 : 2, // Dashboard uses 2 columns in its layout
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 16,
+                  mainAxisExtent: 190,
+                ),
+                itemCount: _recentLogs.length,
+                itemBuilder: (context, index) {
+                  return _buildDutyLogCard(context, _recentLogs[index]);
+                },
+              ),
+      ],
+    );
+  }
+
+  // --- MODERN NATIVE DUTY LOG CARD (Matched exactly with DutyLogsPage) ---
+  Widget _buildDutyLogCard(BuildContext context, Map<String, dynamic> log) {
+    bool isDark = Theme.of(context).brightness == Brightness.dark;
+
+    String driverName = 'Unknown Driver';
+    String driverEmail = '--';
+
+    var driverData = log['driver'];
+    if (driverData is Map && driverData['user'] is Map) {
+      driverName = driverData['user']['name']?.toString() ?? 'Unknown Driver';
+      driverEmail = driverData['user']['email']?.toString() ?? '--';
+    } else if (log['user'] is Map) {
+      driverName = log['user']['name']?.toString() ?? 'Unknown Driver';
+      driverEmail = log['user']['email']?.toString() ?? '--';
+    }
+
+    String duration = log['totalHours']?.toString() ?? '0';
+    if (duration != '0' && !duration.contains('hrs')) {
+      duration = "$duration hrs 0 mins";
+    } else if (duration == '0') {
+      duration = "--";
+    }
+
+    String checkIn = _formatApiDate(log['checkIn']?.toString());
+    String checkOut = _formatApiDate(log['checkOut']?.toString());
+    String status = log['status']?.toString() ?? 'Unknown';
+
+    Color statusColor = Colors.grey;
+    if (status.toLowerCase() == 'active') {
+      statusColor = Colors.blue;
+    } else if (status.toLowerCase() == 'completed') {
+      statusColor = Colors.green;
+    } else if (status.toLowerCase() == 'incomplete') {
+      statusColor = Colors.red;
+    }
+
     return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 15, offset: const Offset(0, 5))]),
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.3 : 0.04), blurRadius: 15, offset: const Offset(0, 5))],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Top Row: Avatar, Name, Email, Status Pill
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.history_toggle_off, color: Colors.blueGrey),
-              const SizedBox(width: 10),
-              const Text("Recent Duty", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              const Spacer(),
-              TextButton(onPressed: () {}, child: const Text("View All", style: TextStyle(color: Colors.deepPurple, fontWeight: FontWeight.bold))),
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: const Color(0xFF5E35B1).withOpacity(0.1),
+                    child: Text(driverName.isNotEmpty ? driverName.substring(0, 1).toUpperCase() : 'U', style: const TextStyle(color: Color(0xFF5E35B1), fontWeight: FontWeight.bold, fontSize: 18)),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(driverName, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
+                      Text(driverEmail, style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade500, fontSize: 11, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: statusColor.withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: statusColor.withOpacity(0.3))),
+                child: Text(status.toUpperCase(), style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 10)),
+              ),
             ],
           ),
-          const SizedBox(height: 20),
-          _recentLogs.isEmpty
-              ? const Padding(padding: EdgeInsets.all(20), child: Center(child: Text("No recent duty logs found", style: TextStyle(color: Colors.grey))))
-              : SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingTextStyle: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 12),
-              columns: const [
-                DataColumn(label: Text('DRIVER')),
-                DataColumn(label: Text('CHECK IN')),
-                DataColumn(label: Text('CHECK OUT')),
-                DataColumn(label: Text('DURATION')),
-                DataColumn(label: Text('STATUS')),
+
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: isDark ? Colors.white10 : const Color(0xFFF0F0F0)),
+          ),
+
+          // Middle Row: Check In & Check Out Details
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text("CHECK IN", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const SizedBox(height: 4),
+                    Text(checkIn, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.grey.shade300 : Colors.blueGrey)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text("CHECK OUT", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const SizedBox(height: 4),
+                    Text(checkOut, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: checkOut == "On Duty" ? Colors.orange : (isDark ? Colors.grey.shade300 : Colors.blueGrey))),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          const Spacer(),
+
+          // Bottom Row: Total Duration Bubble
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+            decoration: BoxDecoration(
+                color: isDark ? Colors.white10 : Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(8)
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.access_time_filled, size: 14, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600),
+                const SizedBox(width: 6),
+                Text("Duration: $duration", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? Colors.grey.shade200 : Colors.grey.shade800)),
               ],
-              // Generate rows dynamically from API response
-              rows: _recentLogs.map((log) {
-                String driver = log['driver']?['driverName'] ?? log['user']?['name'] ?? 'Unknown';
-                String checkIn = _formatApiDate(log['checkIn']);
-                String checkOut = _formatApiDate(log['checkOut']);
-                String duration = log['duration'] ?? '--';
-                String status = log['status'] ?? 'Unknown';
-
-                Color statusColor = status.toLowerCase() == 'active' ? Colors.blue : Colors.green;
-
-                return _buildDutyRow(driver, checkIn, checkOut, duration, status, statusColor);
-              }).toList(),
             ),
           )
         ],
@@ -365,23 +566,6 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  DataRow _buildDutyRow(String driver, String checkIn, String checkOut, String duration, String status, Color statusColor) {
-    return DataRow(
-      cells: [
-        DataCell(Row(children: [
-          CircleAvatar(radius: 12, backgroundColor: Colors.grey.shade200, child: const Icon(Icons.person, size: 14, color: Colors.grey)),
-          const SizedBox(width: 10),
-          Text(driver, style: const TextStyle(fontWeight: FontWeight.bold)),
-        ])),
-        DataCell(Text(checkIn, style: const TextStyle(color: Colors.blueGrey, fontSize: 13))),
-        DataCell(Text(checkOut, style: const TextStyle(color: Colors.blueGrey, fontSize: 13))),
-        DataCell(Text(duration, style: const TextStyle(color: Colors.blueGrey, fontSize: 13))),
-        DataCell(Text(status.toUpperCase(), style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 13))),
-      ],
-    );
-  }
-
-  // --- REUSABLE SECTION CARD ---
   Widget _buildSectionCard(String title, double height, {required Widget child, IconData? icon}) {
     return Container(
       width: double.infinity,
@@ -404,7 +588,6 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  // --- LINE CHART (Still static as backend charts usually require distinct endpoints, but colors match your UI) ---
   Widget _buildLineChart() {
     return LineChart(
       LineChartData(
@@ -434,13 +617,11 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  // --- DYNAMIC DONUT CHART ---
   Widget _buildDonutChart() {
     double active = double.tryParse(_stats['activeVehicles']?.toString() ?? "0") ?? 0;
     double total = double.tryParse(_stats['totalVehicles']?.toString() ?? "0") ?? 0;
     double inactive = total - active;
 
-    // Fallback if data is 0 so chart doesn't break visually
     if (total == 0) inactive = 1;
 
     return Stack(

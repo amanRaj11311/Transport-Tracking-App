@@ -2,17 +2,26 @@ import 'package:flutter/material.dart';
 import 'layout/main_layout.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/splash_screen.dart';
-import 'Api/api.dart'; // Import the ApiClient
+import 'api/api.dart'; // Import the ApiClient
 
-// 🔥 GLOBAL THEME NOTIFIER: Ise app mein kahin se bhi access kiya ja sakta hai
+// 🔥 GLOBAL NAVIGATOR KEY: Used for showing dialogs from anywhere (like Session Expired)
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+// 🔥 GLOBAL THEME NOTIFIER
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.light);
 
 Future<void> main() async {
-  // Required step when executing asynchronous code before runApp()
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Load the saved cookie from local storage into memory
+  // Load the saved token from local storage into memory
   await ApiClient.initSession();
+
+  // Setup Global 401 Handler
+  ApiClient.onUnauthorized = () {
+    if (navigatorKey.currentContext != null) {
+      LoginPage.showSessionExpiredAlert(navigatorKey.currentContext!);
+    }
+  };
 
   runApp(const DCSApp());
 }
@@ -22,11 +31,11 @@ class DCSApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 🔥 ValueListenableBuilder automatically UI ko update karega jab theme change hoga
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: themeNotifier,
       builder: (_, ThemeMode currentMode, __) {
         return MaterialApp(
+          navigatorKey: navigatorKey, // 🔥 Attach the key
           debugShowCheckedModeBanner: false,
           title: 'DCS Transport',
 
@@ -50,10 +59,8 @@ class DCSApp extends StatelessWidget {
             useMaterial3: true,
           ),
 
-
           themeMode: currentMode,
-
-          home: const SplashScreen(), // Starts with the splash screen
+          home: const SplashScreen(),
         );
       },
     );

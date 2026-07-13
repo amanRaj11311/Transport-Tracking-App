@@ -57,7 +57,7 @@ class _DutyLogsPageState extends State<DutyLogsPage> {
       String endpoint;
 
       if (role == 'admin') {
-        endpoint = "${ApiConstants.baseUrl}/duty/all";
+        endpoint = "${ApiConstants.dutyLogsEndpoint}";
       } else {
         endpoint = "${ApiConstants.baseUrl}/duty/my-logs";
       }
